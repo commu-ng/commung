@@ -61,12 +61,11 @@ own included, so a command should use a handful.
 
 A bot is made by the owner at `/admin/bots`, with its own profile and a
 token shown once. A program uses the token with the Naru SDK, as a visitor
-(20 calls a minute from one address). Node (22 or later, for its built-in
-WebSocket) cannot import a URL, so save the SDK beside the program first:
-`curl -o naru.mjs https://sdk.naru.pub/sdk/1.1.0/naru.js`.
+(20 calls a minute from one address), on Node 22 or later (for its built-in
+WebSocket) after `npm install @naru-pub/sdk`.
 
 ```js
-import { createNaru } from "./naru.mjs";
+import { createNaru } from "@naru-pub/sdk";
 
 const naru = createNaru({ site: "commung" });
 const token = process.env.BOT_TOKEN;
