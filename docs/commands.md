@@ -5,6 +5,10 @@ a built-in command, which is site code and runs inside the post that holds
 it, and a bot program, which runs anywhere and talks to the site with a bot
 token.
 
+The owner can turn any built-in command off at `/admin/commands`. It then
+leaves the composer's suggestions and `/help`, and a post that holds it is an
+ordinary post that bot programs hear, so a bot can answer in its place.
+
 ## Writing a built-in command
 
 A built-in command is one file in `naru/modules/commands/`, named after the

@@ -40,7 +40,8 @@ naru-dev: `pnpm naru-dev dist --site commung`.
     `requireUnmuted`, `membersOfProfiles` (for `ctx.notify`).
   - `community.ts` (the settings row), `profiles.ts` (`profileJson`,
     `profilesById`), `images.ts` (`imageJson`, `ownImages`, `imagesById`).
-- Slash commands are built in and always on: one file each in
+- Slash commands are built in, each on until the owner turns it off
+  (`disabled_commands`, `/admin/commands`): one file each in
   `modules/commands/`, listed in `modules/commands.ts`. A post that is just
   `/name args` gets a reply from the community's bot profile
   (`settings.command_bot_profile_id`, made at the first command). Bot
