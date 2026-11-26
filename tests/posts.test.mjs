@@ -47,7 +47,7 @@ test("the timeline shows root posts with threaded replies, and anyone may read i
   assert.equal(nested.root_post_id, root.id);
   const timeline = await site.query("posts:list", { profile_id: profiles.alice }, VISITOR);
   assert.equal(timeline.data.length, 1);
-  assert.equal(timeline.pagination.total_count, 1);
+  assert.equal(timeline.pagination.total_count, undefined);
   const [first] = timeline.data;
   assert.equal(first.reply_count, 2);
   assert.equal(first.replies[0].id, reply.id);
@@ -170,6 +170,52 @@ test("only staff schedule posts; scheduled posts stay hidden until due, then pub
   await write(site, "m-bob", profiles.bob, "something");
   assert.equal(site.rows("SELECT published_at FROM posts WHERE id = ?", post.id)[0].published_at, site.now - 3600000 + 3600000);
   assert.deepEqual(site.notifications.map((n) => n.members), [["m-alice"]]);
+});
+
+test("posts:latest changes with new posts, deletions and scheduled publishes, from index ends", async () => {
+  const { site, profiles } = await community();
+  const head = () => site.query("posts:latest", null, as("m-alice"));
+  const root = await write(site, "m-alice", profiles.alice, "root");
+  const first = await head();
+  assert.equal(first.top_id, root.id);
+  assert.deepEqual(await head(), first);
+
+  site.now += 1000;
+  await write(site, "m-bob", profiles.bob, "reply", { in_reply_to_id: root.id });
+  const replied = await head();
+  assert.equal(replied.top_id, root.id);
+  assert.notDeepEqual(replied, first);
+
+  site.now += 1000;
+  const other = await write(site, "m-bob", profiles.bob, "other");
+  await site.mutate("posts:remove", { post_id: other.id, profile_id: profiles.bob }, as("m-bob"));
+  const removed = await head();
+  assert.equal(removed.top_id, root.id);
+  assert.equal(removed.deleted_at, new Date(site.now).toISOString());
+
+  // Published at its own time, older than the newest post.
+  const at = new Date(site.now + 60000).toISOString();
+  await write(site, "m-owner", profiles.owner, "later", { scheduled_at: at });
+  site.now += 120000;
+  await write(site, "m-bob", profiles.bob, "after", { in_reply_to_id: root.id });
+  assert.equal((await head()).scheduled_published_at, at);
+
+  // Each part reads an index's end, never the table: it runs again after
+  // every write to posts, for every open home page.
+  const plan = site
+    .rows(`EXPLAIN QUERY PLAN SELECT (SELECT max(published_at) FROM posts),
+      (SELECT scheduled_at FROM posts WHERE scheduled_at IS NOT NULL AND published_at IS NOT NULL
+        ORDER BY scheduled_at DESC LIMIT 1),
+      (SELECT max(deleted_at) FROM posts)`)
+    .map((row) => row.detail);
+  assert.deepEqual(
+    plan.filter((detail) => /posts/.test(detail)),
+    [
+      "SEARCH posts USING COVERING INDEX posts_published",
+      "SEARCH posts USING INDEX posts_scheduled (scheduled_at>?)",
+      "SEARCH posts USING COVERING INDEX posts_deleted",
+    ],
+  );
 });
 
 test("only the owner writes announcements; they are listed", async () => {

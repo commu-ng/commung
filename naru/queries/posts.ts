@@ -75,26 +75,26 @@ export async function list(ctx: QueryCtx, args: unknown) {
      LIMIT ?`,
     [...values, limit + 1],
   );
-  const total = await countOf(ctx, base, [ctx.now]);
+  // No total_count: counting every root post on each load (and each open
+  // timeline reloads on every change) cost more than the pages it served.
   const { rows, hasMore } = firstOf(read, limit);
   const { posts } = await postsWithReplies(ctx, rows, {
     viewer,
     replyLimit:
       settings?.show_all_replies === 1 ? undefined : TIMELINE_REPLY_LIMIT,
   });
-  return page(
-    posts,
-    rows[rows.length - 1],
-    hasMore,
-    (last) => (bump ? `${last.bumped_at}|${last.id}` : last.id),
-    total,
+  return page(posts, rows[rows.length - 1], hasMore, (last) =>
+    bump ? `${last.bumped_at}|${last.id}` : last.id,
   );
 }
 
 /**
- * What the timeline shows has changed when this does: the newest visible
- * post, the top of the timeline and how many posts there are. Pages
- * subscribe to it and reload the timeline, instead of commung's polling.
+ * What the timeline shows has changed when this does: the top of the
+ * timeline, the newest post or reply published (scheduled ones by their
+ * time), and the newest deletion. Pages subscribe to it and reload the
+ * timeline, instead of commung's polling. It runs again after every write
+ * to posts, for every open home page, so each part reads an index's end
+ * (0012), never the whole table.
  */
 export async function latest(ctx: QueryCtx) {
   const settings = await settingsOf(ctx);
@@ -104,15 +104,24 @@ export async function latest(ctx: QueryCtx) {
      ORDER BY ${bump ? "p.bumped_at DESC, p.id DESC" : "p.id DESC"} LIMIT 1`,
     [ctx.now],
   );
-  const { rows: counts } = await ctx.sql<{ n: number; last_id: string | null }>(
-    `SELECT count(*) AS n, max(p.id) AS last_id FROM posts p WHERE ${VISIBLE}`,
-    [ctx.now],
-  );
+  // A scheduled post is published at its own time, which may be older than
+  // the newest post, so it is marked apart; the scheduled ones still to come
+  // are skipped on the way down posts_scheduled.
+  const { rows: marks } = await ctx.sql<{
+    published_at: number | null;
+    scheduled_published_at: number | null;
+    deleted_at: number | null;
+  }>`SELECT (SELECT max(published_at) FROM posts) AS published_at,
+      (SELECT scheduled_at FROM posts
+        WHERE scheduled_at IS NOT NULL AND published_at IS NOT NULL
+        ORDER BY scheduled_at DESC LIMIT 1) AS scheduled_published_at,
+      (SELECT max(deleted_at) FROM posts) AS deleted_at`;
   return {
     top_id: rows[0]?.id ?? null,
     top_bumped_at: iso(rows[0]?.bumped_at),
-    last_id: counts[0]?.last_id ?? null,
-    count: counts[0]?.n ?? 0,
+    published_at: iso(marks[0]?.published_at),
+    scheduled_published_at: iso(marks[0]?.scheduled_published_at),
+    deleted_at: iso(marks[0]?.deleted_at),
   };
 }
 

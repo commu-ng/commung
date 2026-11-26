@@ -57,8 +57,9 @@ export default function Home() {
     return subscribe<{
       top_id: string | null;
       top_bumped_at: string | null;
-      last_id: string | null;
-      count: number;
+      published_at: string | null;
+      scheduled_published_at: string | null;
+      deleted_at: string | null;
     }>("posts:latest", null, (head) => {
       const key = JSON.stringify(head);
       if (last !== null && key !== last) {
