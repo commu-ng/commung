@@ -94,7 +94,7 @@ export async function list(ctx: QueryCtx, args: unknown) {
  * time), and the newest deletion. Pages subscribe to it and reload the
  * timeline, instead of commung's polling. It runs again after every write
  * to posts, for every open home page, so each part reads an index's end
- * (0012), never the whole table.
+ * (0012, 0013), never the whole table.
  */
 export async function latest(ctx: QueryCtx) {
   const settings = await settingsOf(ctx);
@@ -115,7 +115,7 @@ export async function latest(ctx: QueryCtx) {
       (SELECT scheduled_at FROM posts
         WHERE scheduled_at IS NOT NULL AND published_at IS NOT NULL
         ORDER BY scheduled_at DESC LIMIT 1) AS scheduled_published_at,
-      (SELECT max(deleted_at) FROM posts) AS deleted_at`;
+      (SELECT max(deleted_at) FROM posts WHERE deleted_at IS NOT NULL) AS deleted_at`;
   return {
     top_id: rows[0]?.id ?? null,
     top_bumped_at: iso(rows[0]?.bumped_at),
@@ -287,7 +287,9 @@ export async function scheduled(ctx: QueryCtx, args: unknown) {
   if (profile.activated_at === null) notFound(ctx, "프로필을 찾을 수 없습니다");
   const limit = limitOf(a.limit);
   const cursor = cursorOf(a.cursor);
-  const base = `p.author_id = ? AND p.deleted_at IS NULL AND p.published_at IS NULL
+  // +author_id: read the posts still to be published (posts_due), a few,
+  // not every post the author ever wrote (posts_author).
+  const base = `+p.author_id = ? AND p.deleted_at IS NULL AND p.published_at IS NULL
     AND p.scheduled_at > ?`;
   const values: SqlValue[] = [profile.id, ctx.now];
   const { rows: read } = await ctx.sql<PostRow>(

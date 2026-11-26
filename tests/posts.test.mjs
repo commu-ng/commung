@@ -206,16 +206,32 @@ test("posts:latest changes with new posts, deletions and scheduled publishes, fr
     .rows(`EXPLAIN QUERY PLAN SELECT (SELECT max(published_at) FROM posts),
       (SELECT scheduled_at FROM posts WHERE scheduled_at IS NOT NULL AND published_at IS NOT NULL
         ORDER BY scheduled_at DESC LIMIT 1),
-      (SELECT max(deleted_at) FROM posts)`)
+      (SELECT max(deleted_at) FROM posts WHERE deleted_at IS NOT NULL)`)
     .map((row) => row.detail);
   assert.deepEqual(
     plan.filter((detail) => /posts/.test(detail)),
     [
       "SEARCH posts USING COVERING INDEX posts_published",
       "SEARCH posts USING INDEX posts_scheduled (scheduled_at>?)",
-      "SEARCH posts USING COVERING INDEX posts_deleted",
+      "SEARCH posts USING COVERING INDEX posts_deleted (deleted_at>?)",
     ],
   );
+});
+
+test("posts_deleted holds only deleted posts, so live-post reads keep their own indexes", async () => {
+  const { site, profiles } = await community();
+  await write(site, "m-alice", profiles.alice, "a");
+  const plan = (sql) => site.rows(`EXPLAIN QUERY PLAN ${sql}`).map((row) => row.detail).join(" | ");
+  assert.doesNotMatch(
+    plan("SELECT id FROM posts p WHERE p.deleted_at IS NULL ORDER BY p.created_at DESC LIMIT 5"),
+    /posts_deleted/,
+  );
+  // posts:scheduled reads the unpublished posts (posts_due or
+  // posts_published), a few, never every post the author wrote.
+  const scheduled = plan(`SELECT p.* FROM posts p WHERE +p.author_id = 'x' AND p.deleted_at IS NULL
+      AND p.published_at IS NULL AND p.scheduled_at > 0 ORDER BY p.id DESC LIMIT 21`);
+  assert.match(scheduled, /SEARCH p USING INDEX posts_(due|published)/);
+  assert.doesNotMatch(scheduled, /posts_author/);
 });
 
 test("only the owner writes announcements; they are listed", async () => {
