@@ -1,4 +1,8 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   forwardRef,
   useCallback,
@@ -17,8 +21,21 @@ import { LoadingState } from "./shared/LoadingState";
 import { PostCardSkeleton } from "./skeletons/PostCardSkeleton";
 
 export interface PostListRef {
+  /** Reloads every page shown, after the reader's own change. */
   refresh: () => void;
+  /**
+   * Shows that the timeline changed elsewhere, for one request at most: the
+   * first page alone is reloaded, the later ones dropped (they load again on
+   * scrolling), unless the reader has scrolled down, who is offered the
+   * change instead. Reloading every page shown, in every open tab, on every
+   * post and reply, was most of a busy community's requests (2026-12-04).
+   */
+  showChanges: () => void;
 }
+
+// How far down the reader may be and still have the timeline reload under
+// them: past it, the pages below would vanish while being read.
+const NEAR_TOP = 400;
 
 export const PostList = forwardRef<PostListRef>((_props, ref) => {
   const { currentProfile } = useAuth();
@@ -29,6 +46,8 @@ export const PostList = forwardRef<PostListRef>((_props, ref) => {
     new Set(),
   );
   const previousPostIdsRef = useRef<Set<string>>(new Set());
+  const queryClient = useQueryClient();
+  const [hasChanges, setHasChanges] = useState(false);
 
   // Fetch posts with infinite query
   const {
@@ -142,8 +161,37 @@ export const PostList = forwardRef<PostListRef>((_props, ref) => {
     [refetch],
   );
 
+  // The first page alone, fresh: the cached pages after it are dropped first,
+  // since refetching an infinite query fetches every page it holds.
+  const reloadFirstPage = useCallback(() => {
+    setHasChanges(false);
+    queryClient.setQueryData<InfiniteData<Page<Post>, string | undefined>>(
+      ["posts", currentProfile?.id],
+      (old) =>
+        old && old.pages.length > 1
+          ? {
+              pages: old.pages.slice(0, 1),
+              pageParams: old.pageParams.slice(0, 1),
+            }
+          : old,
+    );
+    return refetch();
+  }, [queryClient, currentProfile?.id, refetch]);
+
+  const showChanges = useCallback(() => {
+    if ((data?.pages.length ?? 0) <= 1) {
+      setHasChanges(false);
+      refetch();
+    } else if (window.scrollY < NEAR_TOP) reloadFirstPage();
+    else setHasChanges(true);
+  }, [data?.pages.length, refetch, reloadFirstPage]);
+
   useImperativeHandle(ref, () => ({
-    refresh: () => refetch(),
+    refresh: () => {
+      setHasChanges(false);
+      refetch();
+    },
+    showChanges,
   }));
 
   if (isLoading || !currentProfile?.id) {
@@ -195,6 +243,20 @@ export const PostList = forwardRef<PostListRef>((_props, ref) => {
         />
       ) : (
         <>
+          {hasChanges && (
+            <div className="sticky top-16 md:top-4 z-30 flex h-0 justify-center">
+              <button
+                type="button"
+                onClick={() => {
+                  reloadFirstPage();
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                className="mt-2 h-fit px-4 py-1.5 rounded-full bg-primary text-primary-foreground text-sm font-semibold shadow-marsh hover:shadow-marsh-lg transition-shadow"
+              >
+                새 글 보기
+              </button>
+            </div>
+          )}
           <div>
             {allPosts.map((post) => (
               <PostCard
