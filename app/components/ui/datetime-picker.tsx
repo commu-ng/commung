@@ -104,6 +104,17 @@ export function DateTimePicker({
               selected={selectedDate}
               captionLayout="dropdown"
               onSelect={handleDateSelect}
+              // Without endMonth, the year dropdown stops at the end of the
+              // current year, so dates in the next years can't be picked.
+              endMonth={
+                new Date(
+                  Math.max(
+                    new Date().getFullYear() + 5,
+                    selectedDate?.getFullYear() ?? 0,
+                  ),
+                  11,
+                )
+              }
               disabled={[
                 ...(minDate ? [{ before: minDate }] : []),
                 ...(maxDate ? [{ after: maxDate }] : []),
