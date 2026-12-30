@@ -14,6 +14,7 @@ import {
   CommunityThemeInjector,
 } from "~/components/community-theme-injector";
 import { Toaster } from "~/components/ui/sonner";
+import { UpdateNotifier } from "~/components/update-notifier";
 import { CurrentProfileProvider } from "~/providers/CurrentProfileProvider";
 import type { Route } from "./+types/root";
 import "./app.css";
@@ -77,6 +78,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <CommunityThemeInjector />
       <CommunityOwnerLook />
+      <UpdateNotifier />
       <CurrentProfileProvider>
         <AppLayout>
           <Outlet />
