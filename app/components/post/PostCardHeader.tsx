@@ -1,5 +1,6 @@
 import { Edit, Flag, Megaphone, Pin, Shield, Trash2 } from "lucide-react";
 import { Link } from "react-router";
+import { FeaturedBadge } from "~/components/badges";
 import { ProfileAvatar } from "~/components/profile-avatar";
 import {
   AlertDialog,
@@ -86,8 +87,8 @@ export function PostCardHeader({
             showOnlineStatus={true}
           />
         </Link>
-        <div>
-          <div className="flex items-center gap-2">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <Link to={`/@${author.username}`} className="hover:underline">
               <span
                 className={`${isReply ? "text-xs" : "text-sm"} font-${
@@ -104,6 +105,7 @@ export function PostCardHeader({
                 @{author.username}
               </span>
             </Link>
+            <FeaturedBadge profileId={author.id} />
             {isAnnouncement && (
               <div className="flex items-center gap-1 bg-butter/40 text-butter-ink dark:bg-butter/25 px-2.5 py-0.5 rounded-full text-xs font-semibold">
                 <Megaphone className="h-3 w-3" />

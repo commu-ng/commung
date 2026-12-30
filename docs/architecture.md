@@ -104,6 +104,8 @@ Korean messages; pages show `error.message` (`errorMessage()` in
   the uploader with the size the page measured (`images:register`).
 - Last activity is `profile_activity`, apart from `profiles`, so the
   heartbeat that writes it does not wake every live query reading profiles.
+- Badges (`badges`, `profile_badges`) are made and given by the staff
+  (`/admin/badges`); each profile shows at most one by its name.
 - `posts_search` is an fts5 trigram index the post mutations keep.
 
 ## What Naru limits

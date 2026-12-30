@@ -3,6 +3,7 @@
 // sections (commung's console community page for its staff).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Award,
   BarChart3,
   Bot,
   CheckCircle,
@@ -106,6 +107,12 @@ const SECTIONS: {
     icon: ShoppingBag,
     title: "상점",
     description: "화폐와 상품을 관리합니다",
+  },
+  {
+    to: "/admin/badges",
+    icon: Award,
+    title: "뱃지",
+    description: "뱃지를 만들어 프로필에 줍니다",
   },
   {
     to: "/admin/commands",

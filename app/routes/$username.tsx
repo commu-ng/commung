@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Calendar, MessageCircle, User } from "lucide-react";
 import { useCallback, useEffect } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { ProfileBadges } from "~/components/badges";
 import { PostCard } from "~/components/post-card";
 import { ProfileAvatar } from "~/components/profile-avatar";
 import { ProfileInventory } from "~/components/profile-inventory";
@@ -219,7 +220,7 @@ export default function ProfileProfile() {
                   size="xl"
                   className="bg-white/20 backdrop-blur"
                 />
-                <div className="text-white">
+                <div className="min-w-0 text-white">
                   <h2 className="text-2xl font-bold">{profile.name}</h2>
                   <p className="text-white/90 text-lg">@{profile.username}</p>
                   {profile.bio && (
@@ -231,6 +232,10 @@ export default function ProfileProfile() {
                       }}
                     />
                   )}
+                  <ProfileBadges
+                    profileId={profile.id}
+                    own={!!user?.profiles.some((own) => own.id === profile.id)}
+                  />
                   <div className="flex items-center gap-2 mt-3 text-white/90">
                     <Calendar className="h-4 w-4" />
                     <span className="text-sm">
