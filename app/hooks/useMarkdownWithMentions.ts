@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import {
   createMarkdownInstance,
   extractMentions,
-  getReadOnlyMarkdownInstance,
+  getPostMarkdownInstance,
   validateProfiles,
   validateProfilesViaUsername,
 } from "~/lib/markdown-utils";
+import { hashtags } from "~/lib/markdown-hashtags";
 
 interface UseMarkdownWithMentionsOptions {
   /**
@@ -60,10 +61,10 @@ export function useMarkdownWithMentions({
   const md = useMemo(() => {
     if (useUsernameValidation === false) {
       // Use shared singleton instance for read-only posts (in feeds)
-      return getReadOnlyMarkdownInstance();
+      return getPostMarkdownInstance();
     }
     // Create custom instance with validation for editable content
-    return createMarkdownInstance(validProfiles);
+    return createMarkdownInstance(validProfiles).use(hashtags);
   }, [useUsernameValidation, validProfiles]);
 
   return { md, validProfiles };

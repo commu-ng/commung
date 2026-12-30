@@ -1,24 +1,30 @@
 import mention from "@fedify/markdown-it-mention";
 import MarkdownIt from "markdown-it";
+import { hashtags } from "~/lib/markdown-hashtags";
 import { query } from "~/lib/naru";
 
 // Cache for profile existence checks
 const profileExistsCache = new Map<string, boolean>();
 
-// Singleton markdown instance for read-only content (posts in feeds)
-// This instance treats all mentions as valid to avoid creating a new instance per post
+// Shared instances for content that is only read (posts in feeds), which
+// treat all mentions as valid, so there is no new instance per post
 let readOnlyMarkdownInstance: MarkdownIt | null = null;
+let postMarkdownInstance: MarkdownIt | null = null;
 
-/**
- * Get or create the singleton read-only markdown instance
- * This is used for rendering posts in feeds where we don't need mention validation
- */
+/** The shared instance for bios, board posts and item descriptions. */
 export function getReadOnlyMarkdownInstance(): MarkdownIt {
-  if (readOnlyMarkdownInstance) {
-    return readOnlyMarkdownInstance;
-  }
+  readOnlyMarkdownInstance ??= createReadOnlyInstance();
+  return readOnlyMarkdownInstance;
+}
 
-  readOnlyMarkdownInstance = new MarkdownIt({ linkify: true }).use(mention, {
+/** The shared instance for the timeline's posts, whose #tags are links. */
+export function getPostMarkdownInstance(): MarkdownIt {
+  postMarkdownInstance ??= createReadOnlyInstance().use(hashtags);
+  return postMarkdownInstance;
+}
+
+function createReadOnlyInstance(): MarkdownIt {
+  return new MarkdownIt({ linkify: true }).use(mention, {
     localDomain: (_bareHandle: string) => {
       // Return the current app domain for bare handles like @miro
       if (typeof window !== "undefined") {
@@ -39,8 +45,6 @@ export function getReadOnlyMarkdownInstance(): MarkdownIt {
       class: "text-primary hover:text-primary/80 font-medium",
     }),
   });
-
-  return readOnlyMarkdownInstance;
 }
 
 /**

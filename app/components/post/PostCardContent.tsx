@@ -1,6 +1,7 @@
 import { AlertTriangle, Eye } from "lucide-react";
 import type MarkdownIt from "markdown-it";
-import { useState } from "react";
+import { type MouseEvent, useState } from "react";
+import { useNavigate } from "react-router";
 
 interface PostCardContentProps {
   content: string;
@@ -28,6 +29,23 @@ export function PostCardContent({
     externalShowContentWarningContent ?? internalShowContentWarningContent;
   const setShowContentWarningContent =
     onToggleContentWarning ?? setInternalShowContentWarningContent;
+
+  const navigate = useNavigate();
+
+  // Links into the community (#tags, @mentions) open without reloading the
+  // page; other links, and clicks with a modifier, as usual.
+  const openInApp = (event: MouseEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.button !== 0) return;
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+      return;
+    const href =
+      event.target instanceof Element
+        ? event.target.closest("a")?.getAttribute("href")
+        : null;
+    if (!href?.startsWith("/") || href.startsWith("//")) return;
+    event.preventDefault();
+    navigate(href);
+  };
 
   // Content Warning handling
   if (contentWarning && !showContentWarningContent) {
@@ -64,6 +82,9 @@ export function PostCardContent({
 
   return (
     <>
+      {/* Only catches clicks on the links inside, which work by keyboard as they are. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: see above */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: see above */}
       <div
         className={`prose dark:prose-invert ${
           isReply ? "prose-xs text-xs" : "prose-sm"
@@ -72,6 +93,7 @@ export function PostCardContent({
         } ${isReply ? "my-1" : "my-2"}`}
         // biome-ignore lint/security/noDangerouslySetInnerHtml: sanitized html
         dangerouslySetInnerHTML={{ __html: md.render(content) }}
+        onClick={openInApp}
       />
 
       {/* Show a small indicator if content warning was revealed */}

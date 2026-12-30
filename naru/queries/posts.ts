@@ -420,7 +420,9 @@ const phrase = (text: string) => `content : "${text.replace(/"/g, '""')}"`;
 /**
  * Posts and replies whose text holds `q` (GET /app/posts/search), newest
  * first: two characters by LIKE, three or more by the trigram index; `#tag`
- * by hashtag. Replies carry a summary of the post they answer.
+ * by hashtag. `@username` in front keeps to that profile's (alone, all of
+ * them), and `kind` "posts" or "replies" to one of the two. Replies carry a
+ * summary of the post they answer.
  */
 export async function search(ctx: QueryCtx, args: unknown) {
   const a = argsOf(args);
@@ -434,26 +436,39 @@ export async function search(ctx: QueryCtx, args: unknown) {
       pagination: { next_cursor: null, has_more: false, total_count: 0 },
     };
   const viewer = await viewerProfile(ctx, a.profile_id);
-  let match: string;
-  let term: string;
-  if (/^#[\p{L}\p{N}_]+$/u.test(q)) {
-    match = "p.id IN (SELECT post_id FROM post_hashtags WHERE tag = ?)";
-    term = q.slice(1).toLowerCase();
-  } else if (q.length >= 3) {
-    match =
-      "p.id IN (SELECT post_id FROM posts_search WHERE posts_search MATCH ?)";
-    term = phrase(q);
-  } else {
-    match = "p.content LIKE ? ESCAPE '\\'";
-    term = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
+  const conditions = [VISIBLE];
+  const values: SqlValue[] = [ctx.now];
+  const by = /^@([A-Za-z0-9_]+)(?:\s+([\s\S]*))?$/.exec(q);
+  const words = by ? (by[2] ?? "") : q;
+  if (by) {
+    conditions.push(
+      "p.author_id IN (SELECT id FROM profiles WHERE lower(username) = lower(?))",
+    );
+    values.push(by[1] ?? "");
   }
-  const base = `${VISIBLE} AND ${match}`;
+  if (a.kind === "posts") conditions.push("p.depth = 0");
+  if (a.kind === "replies") conditions.push("p.depth > 0");
+  if (/^#[\p{L}\p{N}_]+$/u.test(words)) {
+    conditions.push(
+      "p.id IN (SELECT post_id FROM post_hashtags WHERE tag = ?)",
+    );
+    values.push(words.slice(1).toLowerCase());
+  } else if (words.length >= 3) {
+    conditions.push(
+      "p.id IN (SELECT post_id FROM posts_search WHERE posts_search MATCH ?)",
+    );
+    values.push(phrase(words));
+  } else if (words) {
+    conditions.push("p.content LIKE ? ESCAPE '\\'");
+    values.push(`%${words.replace(/[\\%_]/g, "\\$&")}%`);
+  }
+  const base = conditions.join(" AND ");
   const { rows: read } = await ctx.sql<PostRow>(
     `SELECT p.* FROM posts p WHERE ${base} ${cursor ? "AND p.id < ?" : ""}
      ORDER BY p.id DESC LIMIT ?`,
-    [ctx.now, term, ...(cursor ? [cursor] : []), limit + 1],
+    [...values, ...(cursor ? [cursor] : []), limit + 1],
   );
-  const total = await countOf(ctx, base, [ctx.now, term]);
+  const total = await countOf(ctx, base, values);
   const { rows, hasMore } = firstOf(read, limit);
   // Not every reply of each: a found reply shows on its own as well.
   const { posts } = await postsWithReplies(ctx, rows, {

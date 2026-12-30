@@ -326,3 +326,8 @@ button:active,
   opacity: 0.75;
   transition: opacity 0.05s;
 }
+
+/* The searched words in the results (search.tsx) */
+::highlight(search-match) {
+  background-color: color-mix(in oklch, var(--primary) 30%, transparent);
+}

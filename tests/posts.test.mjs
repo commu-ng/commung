@@ -319,6 +319,41 @@ test("hashtags are suggested to members, from posts everyone sees", async () => 
   assert.deepEqual(await tags("비밀"), []);
   site.now += 3600000;
   assert.deepEqual((await tags("비밀")).map((t) => t.tag), ["비밀행사"]);
+
+  // By how many posts carry them; from one character on, or the most used.
+  await write(site, "m-alice", profiles.alice, "#비 #Rain");
+  await write(site, "m-bob", profiles.bob, "비 온다 #비");
+  assert.deepEqual((await tags("#비")).map((t) => [t.tag, t.count]), [["비", 2], ["비밀행사", 1]]);
+  assert.deepEqual(await tags("#"), []);
+  const popular = (args, who) => site.query("search:popularHashtags", args, who);
+  assert.deepEqual((await popular({ limit: 2 }, as("m-bob"))).map((t) => t.tag), ["비", "rain"]);
+  assert.equal(await refusal(popular({}, VISITOR)), "signed_out");
+});
+
+test("search keeps to one profile's, or to posts or replies", async () => {
+  const { site, profiles } = await community();
+  const next = (...args) => {
+    site.now += 1000;
+    return write(site, ...args);
+  };
+  const root = await next("m-alice", profiles.alice, "바다로 가요 #여행");
+  const reply = await next("m-bob", profiles.bob, "바다로 좋아요", { in_reply_to_id: root.id });
+  const other = await next("m-bob", profiles.bob, "산으로 100%");
+  const found = async (q, kind) => {
+    const { data, pagination } = await site.query("posts:search", { q, kind }, as("m-alice"));
+    assert.equal(pagination.total_count, data.length);
+    return data.map((p) => p.id);
+  };
+  assert.deepEqual(await found("바다로"), [reply.id, root.id]);
+  assert.deepEqual(await found("바다로", "posts"), [root.id]);
+  assert.deepEqual(await found("바다로", "replies"), [reply.id]);
+  assert.deepEqual(await found("@bob"), [other.id, reply.id]);
+  assert.deepEqual(await found("@BOB 바다로"), [reply.id]);
+  assert.deepEqual(await found("@bob 산"), [other.id]);
+  assert.deepEqual(await found("@bob %"), [other.id]);
+  assert.deepEqual(await found("@alice #여행"), [root.id]);
+  assert.deepEqual(await found("@bob #여행"), []);
+  assert.deepEqual(await found("@nobody 바다로"), []);
 });
 
 test("a scheduled post is edited once it is published, not while it waits", async () => {
