@@ -1,10 +1,13 @@
 import { ArrowLeft, Megaphone } from "lucide-react";
 import { Link } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { PostCard } from "~/components/post-card";
+import { FullPostContext } from "~/components/post/PostCardContent";
 import { Spinner } from "~/components/ui/spinner";
 import { useAuth } from "~/hooks/useAuth";
 import { useCurrentInstance } from "~/hooks/useCurrentInstance";
+import { markAnnouncementsSeen } from "~/lib/announcements-seen";
 import { query } from "~/lib/naru";
 import type { Post } from "~/types/post";
 
@@ -26,6 +29,13 @@ export default function Announcements() {
       });
     },
   });
+
+  // Seen, for the home page's bar.
+  const newest = announcements[0];
+  const newestAt = newest?.scheduled_at ?? newest?.created_at;
+  useEffect(() => {
+    if (newestAt) markAnnouncementsSeen(newestAt);
+  }, [newestAt]);
 
   const handleAnnouncementDelete = () => {
     queryClient.invalidateQueries({ queryKey: ["announcements"] });
@@ -73,18 +83,20 @@ export default function Announcements() {
             </Link>
           </div>
         ) : (
-          <div className="space-y-6">
-            {announcements.map((announcement) => (
-              <PostCard
-                key={announcement.id}
-                post={announcement}
-                currentProfileId={currentProfileId}
-                onDelete={handleAnnouncementDelete}
-                isCommunityOwner={isCommunityOwner}
-                isModerator={isModerator}
-              />
-            ))}
-          </div>
+          <FullPostContext.Provider value={true}>
+            <div className="space-y-6">
+              {announcements.map((announcement) => (
+                <PostCard
+                  key={announcement.id}
+                  post={announcement}
+                  currentProfileId={currentProfileId}
+                  onDelete={handleAnnouncementDelete}
+                  isCommunityOwner={isCommunityOwner}
+                  isModerator={isModerator}
+                />
+              ))}
+            </div>
+          </FullPostContext.Provider>
         )}
       </main>
     </div>

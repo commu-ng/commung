@@ -84,6 +84,12 @@ export interface PostCardProps {
   isProfileView?: boolean;
   displayDepth?: number;
   isContinuation?: boolean;
+  /** Which of its siblings' lines a branch of replies takes, for its colour. */
+  branchIndex?: number;
+  /** Folds the replies under this one behind a button. */
+  foldable?: boolean;
+  /** Shows every reply, as a post's own page does. */
+  noFold?: boolean;
 }
 
 export interface PostListRef {

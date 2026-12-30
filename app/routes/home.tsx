@@ -1,6 +1,8 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { Users } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
+import { AnnouncementBar } from "~/components/announcement-bar";
 import { FrontGate } from "~/components/front-gate";
 import { LoginButton } from "~/components/LoginButton";
 import { MessageSender } from "~/components/message-sender";
@@ -25,6 +27,56 @@ type TimelineHead = {
 
 const THROTTLE_MS = 2000;
 
+// The tab the reader last chose, kept in this browser.
+const TAB_KEY = "timeline-tab";
+type Tab = "home" | "posts";
+const TABS: { value: Tab; label: string }[] = [
+  { value: "home", label: "홈" },
+  { value: "posts", label: "게시물" },
+];
+
+function savedTab(): Tab {
+  try {
+    return localStorage.getItem(TAB_KEY) === "posts" ? "posts" : "home";
+  } catch {
+    return "home";
+  }
+}
+
+/** 홈: posts with their replies; 게시물: the posts alone, newest first. */
+function TimelineTabs({
+  tab,
+  onChange,
+}: {
+  tab: Tab;
+  onChange: (tab: Tab) => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label="타임라인"
+      className="flex border-b border-border/70"
+    >
+      {TABS.map(({ value, label }) => (
+        <button
+          key={value}
+          type="button"
+          role="tab"
+          aria-selected={tab === value}
+          onClick={() => onChange(value)}
+          className={`flex-1 h-11 text-sm border-b-2 transition-colors ${
+            tab === value
+              ? "border-primary text-foreground font-semibold"
+              : "border-transparent text-muted-foreground hover:text-foreground hover:bg-accent/50"
+          }`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export default function Home() {
   const postListRef = useRef<PostListRef>(null);
   const scheduledPostsRef = useRef<ScheduledPostsListRef>(null);
@@ -37,6 +89,21 @@ export default function Home() {
     currentProfile,
   } = useAuth();
   const { currentInstance } = useCurrentInstance();
+  const [tab, setTab] = useState<Tab>(savedTab);
+  const queryClient = useQueryClient();
+  const changeTab = (next: Tab) => {
+    // The other tab's list may have missed what changed under this one.
+    queryClient.invalidateQueries({
+      queryKey: ["posts"],
+      refetchType: "none",
+    });
+    setTab(next);
+    try {
+      localStorage.setItem(TAB_KEY, next);
+    } catch {
+      // Storage is off: the choice lasts until the page closes.
+    }
+  };
 
   const handlePostSuccess = () => {
     postListRef.current?.refresh();
@@ -157,6 +224,7 @@ export default function Home() {
 
   return (
     <main className="py-4">
+      {belongsToCurrentInstance && <AnnouncementBar />}
       <div className="space-y-0">
         {/* Message Composer */}
         <div className="border-b border-border/70">
@@ -169,9 +237,11 @@ export default function Home() {
         {/* Scheduled Posts */}
         <ScheduledPostsList ref={scheduledPostsRef} />
 
+        <TimelineTabs tab={tab} onChange={changeTab} />
+
         {/* Posts Feed */}
         <div>
-          <PostList ref={postListRef} />
+          <PostList key={tab} ref={postListRef} rootsOnly={tab === "posts"} />
         </div>
       </div>
     </main>

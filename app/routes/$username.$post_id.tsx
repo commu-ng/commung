@@ -3,6 +3,7 @@ import { ArrowLeft, CornerDownRight, MessageCircle } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { PostCard } from "~/components/post-card";
+import { FullPostContext } from "~/components/post/PostCardContent";
 import { Spinner } from "~/components/ui/spinner";
 import { useAuth } from "~/hooks/useAuth";
 import { useCurrentInstance } from "~/hooks/useCurrentInstance";
@@ -117,38 +118,21 @@ export default function PostDetail() {
   const allReplies = repliesData?.pages.flatMap((page) => page.data) ?? [];
   const totalReplyCount = repliesData?.pages[0]?.pagination.total_count ?? 0;
 
-  // Compute display depths: only indent when a parent branches (has multiple children)
-  const displayDepthMap = useMemo(() => {
-    const map = new Map<string, number>();
-    if (allReplies.length === 0 || !post_id) return map;
-
-    // Count children per parent
-    const childCount = new Map<string, number>();
+  // The replies as a tree, so the page draws them as the timeline does: an
+  // answer continues its line, several each start one. Parents come before
+  // their replies.
+  const replyTree = useMemo(() => {
+    const nodes = new Map<string, Post>();
+    const top: Post[] = [];
     for (const reply of allReplies) {
-      const parentId = reply.in_reply_to_id;
-      if (parentId) {
-        childCount.set(parentId, (childCount.get(parentId) ?? 0) + 1);
-      }
+      const node: Post = { ...reply, replies: [] };
+      nodes.set(reply.id, node);
+      const parent = nodes.get(reply.in_reply_to_id ?? "");
+      if (parent) parent.replies.push(node);
+      else top.push(node);
     }
-
-    // Process in order (sort_path guarantees parents before children)
-    for (const reply of allReplies) {
-      const parentId = reply.in_reply_to_id;
-      if (parentId === post_id) {
-        // Direct reply to main post — always depth 1
-        map.set(reply.id, 1);
-      } else {
-        const parentDisplayDepth = map.get(parentId ?? "") ?? 1;
-        const siblings = childCount.get(parentId ?? "") ?? 1;
-        // Only increase depth if parent has multiple children (branching)
-        map.set(
-          reply.id,
-          siblings > 1 ? parentDisplayDepth + 1 : parentDisplayDepth,
-        );
-      }
-    }
-    return map;
-  }, [allReplies, post_id]);
+    return top;
+  }, [allReplies]);
 
   const handleMainPostDelete = () => {
     navigate("/", { state: { refetch: true } });
@@ -218,167 +202,158 @@ export default function PostDetail() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="max-w-4xl mx-auto px-4 py-8">
-        <div className="max-w-2xl mx-auto">
-          {/* Parent thread - show if this is a reply */}
-          {parentThread.length > 0 && (
-            <div className="mb-4 space-y-4">
-              <div className="text-sm text-muted-foreground mb-3 flex items-center gap-2">
-                <CornerDownRight className="h-4 w-4" />
-                <span>답글 스레드 ({parentThread.length}개의 상위 게시물)</span>
-              </div>
-              <div className="space-y-4">
-                {parentThread.map((parentPost) => (
-                  <PostCard
-                    key={parentPost.id}
-                    post={{
-                      ...parentPost,
-                      replies: [],
-                    }}
-                    currentProfileId={currentProfile?.id}
-                    onDelete={handleRefresh}
-                    onRefresh={handleRefresh}
-                    isCommunityOwner={isCommunityOwner}
-                    isModerator={isModerator}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-
-          <PostCard
-            post={{
-              ...post,
-              replies: [],
-            }}
-            currentProfileId={currentProfile?.id}
-            onDelete={handleMainPostDelete}
-            onRefresh={handleRefresh}
-            isCommunityOwner={isCommunityOwner}
-            isModerator={isModerator}
-          />
-
-          {/* Detailed Reactions section */}
-          {post.reactions && post.reactions.length > 0 && (
-            <div className="mt-6 bg-card rounded-lg border border-border p-6">
-              <h3 className="text-lg font-semibold text-foreground mb-4">
-                반응 ({post.reactions.length})
-              </h3>
-              <div className="space-y-3">
-                {(() => {
-                  // Group reactions by emoji type
-                  const reactionGroups = post.reactions.reduce<
-                    Record<
-                      string,
-                      Array<{ id: string; username: string; name: string }>
-                    >
-                  >((acc, reaction) => {
-                    if (!acc[reaction.emoji]) {
-                      acc[reaction.emoji] = [];
-                    }
-                    if (reaction.user) {
-                      const group = acc[reaction.emoji];
-                      if (group) {
-                        group.push(reaction.user);
-                      }
-                    }
-                    return acc;
-                  }, {});
-
-                  return Object.entries(reactionGroups).map(
-                    ([emoji, users]) => (
-                      <div key={emoji} className="flex items-start gap-3">
-                        <div className="flex items-center justify-center w-10 h-10 bg-background rounded-full">
-                          <span className="text-xl">{emoji}</span>
-                        </div>
-                        <div className="flex-1">
-                          <div className="text-sm text-muted-foreground mb-1">
-                            {users.length}명이 반응했습니다
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            {users.map((user) => (
-                              <button
-                                key={user.id}
-                                type="button"
-                                className="inline-flex items-center px-2 py-1 bg-primary/15 text-primary text-sm rounded-full hover:bg-primary/25 transition-colors cursor-pointer"
-                                onClick={() => navigate(`/@${user.username}`)}
-                              >
-                                {user.name} (@{user.username})
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    ),
-                  );
-                })()}
-              </div>
-            </div>
-          )}
-
-          {/* Replies section */}
-          <div className="mt-6">
-            <h3 className="text-lg font-semibold text-foreground mb-4">
-              답글 ({totalReplyCount})
-            </h3>
-
-            {isRepliesLoading ? (
-              <div className="flex justify-center py-8">
-                <Spinner className="h-6 w-6" />
-              </div>
-            ) : allReplies.length === 0 ? (
-              <div className="bg-card rounded-2xl shadow-marsh border border-border p-8 text-center">
-                <div className="w-16 h-16 bg-accent rounded-full flex items-center justify-center mx-auto mb-4">
-                  <MessageCircle className="h-8 w-8 text-muted-foreground" />
+      {/* Main Content: every post in full */}
+      <FullPostContext.Provider value={true}>
+        <main className="max-w-4xl mx-auto px-4 py-8">
+          <div className="max-w-2xl mx-auto">
+            {/* Parent thread - show if this is a reply */}
+            {parentThread.length > 0 && (
+              <div className="mb-4 space-y-4">
+                <div className="text-sm text-muted-foreground mb-3 flex items-center gap-2">
+                  <CornerDownRight className="h-4 w-4" />
+                  <span>
+                    답글 스레드 ({parentThread.length}개의 상위 게시물)
+                  </span>
                 </div>
-                <h4 className="text-lg font-semibold text-foreground mb-2">
-                  아직 답글이 없습니다
-                </h4>
-                <p className="text-muted-foreground">
-                  첫 번째 답글을 작성해보세요!
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {allReplies.map((reply) => (
-                  <PostCard
-                    key={reply.id}
-                    post={{
-                      ...reply,
-                      author: {
-                        ...reply.author,
-                        profile_picture_url:
-                          reply.author.profile_picture_url || null,
-                      },
-                      content_warning: reply.content_warning || null,
-                      in_reply_to_id: reply.in_reply_to_id || null,
-                      root_post_id: reply.root_post_id || null,
-                      images: reply.images || [],
-                      is_bookmarked: reply.is_bookmarked || false,
-                      reactions: reply.reactions || [],
-                      depth: 0,
-                      replies: [],
-                    }}
-                    displayDepth={displayDepthMap.get(reply.id) ?? 1}
-                    currentProfileId={currentProfile?.id}
-                    onDelete={handleRefresh}
-                    onRefresh={handleRefresh}
-                    isCommunityOwner={isCommunityOwner}
-                    isModerator={isModerator}
-                  />
-                ))}
-
-                {isFetchingNextPage && (
-                  <div className="flex justify-center py-4">
-                    <Spinner className="h-4 w-4" />
-                  </div>
-                )}
+                <div className="space-y-4">
+                  {parentThread.map((parentPost) => (
+                    <PostCard
+                      key={parentPost.id}
+                      post={{
+                        ...parentPost,
+                        replies: [],
+                      }}
+                      currentProfileId={currentProfile?.id}
+                      onDelete={handleRefresh}
+                      onRefresh={handleRefresh}
+                      isCommunityOwner={isCommunityOwner}
+                      isModerator={isModerator}
+                    />
+                  ))}
+                </div>
               </div>
             )}
+
+            <PostCard
+              post={{
+                ...post,
+                replies: [],
+              }}
+              currentProfileId={currentProfile?.id}
+              onDelete={handleMainPostDelete}
+              onRefresh={handleRefresh}
+              isCommunityOwner={isCommunityOwner}
+              isModerator={isModerator}
+            />
+
+            {/* Detailed Reactions section */}
+            {post.reactions && post.reactions.length > 0 && (
+              <div className="mt-6 bg-card rounded-lg border border-border p-6">
+                <h3 className="text-lg font-semibold text-foreground mb-4">
+                  반응 ({post.reactions.length})
+                </h3>
+                <div className="space-y-3">
+                  {(() => {
+                    // Group reactions by emoji type
+                    const reactionGroups = post.reactions.reduce<
+                      Record<
+                        string,
+                        Array<{ id: string; username: string; name: string }>
+                      >
+                    >((acc, reaction) => {
+                      if (!acc[reaction.emoji]) {
+                        acc[reaction.emoji] = [];
+                      }
+                      if (reaction.user) {
+                        const group = acc[reaction.emoji];
+                        if (group) {
+                          group.push(reaction.user);
+                        }
+                      }
+                      return acc;
+                    }, {});
+
+                    return Object.entries(reactionGroups).map(
+                      ([emoji, users]) => (
+                        <div key={emoji} className="flex items-start gap-3">
+                          <div className="flex items-center justify-center w-10 h-10 bg-background rounded-full">
+                            <span className="text-xl">{emoji}</span>
+                          </div>
+                          <div className="flex-1">
+                            <div className="text-sm text-muted-foreground mb-1">
+                              {users.length}명이 반응했습니다
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {users.map((user) => (
+                                <button
+                                  key={user.id}
+                                  type="button"
+                                  className="inline-flex items-center px-2 py-1 bg-primary/15 text-primary text-sm rounded-full hover:bg-primary/25 transition-colors cursor-pointer"
+                                  onClick={() => navigate(`/@${user.username}`)}
+                                >
+                                  {user.name} (@{user.username})
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ),
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
+
+            {/* Replies section */}
+            <div className="mt-6">
+              <h3 className="text-lg font-semibold text-foreground mb-4">
+                답글 ({totalReplyCount})
+              </h3>
+
+              {isRepliesLoading ? (
+                <div className="flex justify-center py-8">
+                  <Spinner className="h-6 w-6" />
+                </div>
+              ) : allReplies.length === 0 ? (
+                <div className="bg-card rounded-2xl shadow-marsh border border-border p-8 text-center">
+                  <div className="w-16 h-16 bg-accent rounded-full flex items-center justify-center mx-auto mb-4">
+                    <MessageCircle className="h-8 w-8 text-muted-foreground" />
+                  </div>
+                  <h4 className="text-lg font-semibold text-foreground mb-2">
+                    아직 답글이 없습니다
+                  </h4>
+                  <p className="text-muted-foreground">
+                    첫 번째 답글을 작성해보세요!
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {replyTree.map((reply, index) => (
+                    <PostCard
+                      key={reply.id}
+                      post={reply}
+                      displayDepth={1}
+                      branchIndex={index}
+                      noFold
+                      currentProfileId={currentProfile?.id}
+                      onDelete={handleRefresh}
+                      onRefresh={handleRefresh}
+                      isCommunityOwner={isCommunityOwner}
+                      isModerator={isModerator}
+                    />
+                  ))}
+
+                  {isFetchingNextPage && (
+                    <div className="flex justify-center py-4">
+                      <Spinner className="h-4 w-4" />
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      </main>
+        </main>
+      </FullPostContext.Provider>
     </div>
   );
 }

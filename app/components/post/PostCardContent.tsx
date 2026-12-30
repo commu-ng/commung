@@ -1,7 +1,21 @@
 import { AlertTriangle, Eye } from "lucide-react";
 import type MarkdownIt from "markdown-it";
-import { type MouseEvent, useState } from "react";
+import {
+  createContext,
+  type MouseEvent,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useNavigate } from "react-router";
+
+/**
+ * Whether posts show in full: on a post's own page, among announcements and
+ * in search results. Elsewhere a long one stops after a few lines, with a
+ * "더보기" button.
+ */
+export const FullPostContext = createContext(false);
 
 interface PostCardContentProps {
   content: string;
@@ -32,6 +46,25 @@ export function PostCardContent({
 
   const navigate = useNavigate();
 
+  // A long post is cut by CSS (line-clamp); the button shows only when the
+  // cut hides something, which depends on the width and on pictures in it.
+  const full = useContext(FullPostContext);
+  const [expanded, setExpanded] = useState(false);
+  const [isCut, setIsCut] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const folded = !full && !expanded;
+  const covered = !!contentWarning && !showContentWarningContent;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: measured again when the text shows or changes
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body || !folded) return;
+    const measure = () => setIsCut(body.scrollHeight > body.clientHeight + 4);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(body);
+    return () => observer.disconnect();
+  }, [folded, covered, content]);
+
   // Links into the community (#tags, @mentions) open without reloading the
   // page; other links, and clicks with a modifier, as usual.
   const openInApp = (event: MouseEvent<HTMLDivElement>) => {
@@ -48,7 +81,7 @@ export function PostCardContent({
   };
 
   // Content Warning handling
-  if (contentWarning && !showContentWarningContent) {
+  if (covered) {
     return (
       <div
         className={`${
@@ -86,7 +119,8 @@ export function PostCardContent({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: see above */}
       {/* biome-ignore lint/a11y/useKeyWithClickEvents: see above */}
       <div
-        className={`prose dark:prose-invert ${
+        ref={bodyRef}
+        className={`${folded ? "line-clamp-8" : ""} prose dark:prose-invert ${
           isReply ? "prose-xs text-xs" : "prose-sm"
         } max-w-none text-foreground ${
           isReply ? "leading-tight" : "leading-normal"
@@ -95,6 +129,15 @@ export function PostCardContent({
         dangerouslySetInnerHTML={{ __html: md.render(content) }}
         onClick={openInApp}
       />
+      {folded && isCut && (
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          className={`${isReply ? "text-xs" : "text-sm"} font-medium text-primary hover:underline`}
+        >
+          더보기
+        </button>
+      )}
 
       {/* Show a small indicator if content warning was revealed */}
       {contentWarning && showContentWarningContent && (

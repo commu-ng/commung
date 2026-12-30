@@ -503,3 +503,65 @@ test("a shared profile's other owner hears of replies to it", async () => {
   // bob wrote it, so only alice is notified though bob also owns the profile.
   assert.deepEqual(site.notifications.map((n) => n.members), [["m-alice"]]);
 });
+
+test("the posts tab: posts alone, newest first, whatever bumps", async () => {
+  const { site, profiles } = await community();
+  site.run("UPDATE settings SET bump_on_reply = 1");
+  const write = async (who, content, parent) => {
+    site.now += 1000;
+    return site.mutate(
+      "posts:create",
+      { profile_id: profiles[who], content, ...(parent && { in_reply_to_id: parent.id }) },
+      as(`m-${who}`),
+    );
+  };
+  const first = await write("alice", "첫 글");
+  const second = await write("alice", "둘째 글");
+  await write("bob", "답글", first);
+  const list = (args) =>
+    site.query("posts:list", { profile_id: profiles.alice, ...args }, as("m-alice"));
+  assert.deepEqual((await list()).data.map((p) => p.id), [first.id, second.id]);
+  const roots = await list({ roots_only: true });
+  assert.deepEqual(roots.data.map((p) => p.id), [second.id, first.id]);
+  assert.deepEqual(roots.data[1].replies, []);
+  assert.equal(roots.data[1].reply_count, 1);
+  const page = await list({ roots_only: true, limit: 1 });
+  const next = await list({ roots_only: true, limit: 1, cursor: page.pagination.next_cursor });
+  assert.deepEqual(next.data.map((p) => p.id), [first.id]);
+});
+
+test("the home page's bar: the newest announcement, for members", async () => {
+  const { site, profiles } = await community();
+  const latest = (who = as("m-alice")) => site.query("posts:latestAnnouncement", null, who);
+  assert.equal(await latest(), null);
+  assert.equal(await refusal(latest(VISITOR)), "signed_out");
+  const announce = async (args) => {
+    site.now += 1000;
+    return site.mutate(
+      "posts:create",
+      { profile_id: profiles.owner, announcement: true, ...args },
+      as("m-owner"),
+    );
+  };
+  await announce({ content: "첫 공지" });
+  const second = await announce({ content: "# 둘째 공지" });
+  let bar = await latest();
+  assert.equal(bar.id, second.id);
+  assert.equal(bar.username, "owner");
+  assert.equal(bar.text, "# 둘째 공지");
+  assert.equal(bar.count, 2);
+  // A warning stands in for what it covers.
+  await announce({ content: "비밀", content_warning: "스포일러" });
+  bar = await latest();
+  assert.equal(bar.text, "스포일러");
+  // One waiting for its time is not out yet.
+  await announce({
+    content: "예약 공지",
+    scheduled_at: new Date(site.now + 3600_000).toISOString(),
+  });
+  assert.equal((await latest()).text, "스포일러");
+  site.now += 3600_001;
+  bar = await latest();
+  assert.equal(bar.text, "예약 공지");
+  assert.equal(bar.count, 4);
+});

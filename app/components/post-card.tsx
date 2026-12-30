@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { memo, useCallback, useMemo, useState } from "react";
-import { Link } from "react-router";
+import { type MouseEvent, memo, useCallback, useMemo, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 import { toast } from "sonner";
 import { DirectMessageModal } from "~/components/DirectMessageModal";
 import { ReportDialog } from "~/components/ReportDialog";
@@ -30,6 +30,18 @@ function countTotalReplies(replies: Post[]): number {
 /** How many steps replies indent before they stop moving in. */
 const MAX_INDENT = 4;
 
+/** The lines beside replies: neighbours take turns, so branches tell apart. */
+const THREAD_LINES = [
+  "border-l-blossom",
+  "border-l-lilac",
+  "border-l-mint",
+  "border-l-sky-soft",
+];
+
+/** What keeps its own click instead of opening the post it is in. */
+const OWN_CLICK =
+  "a, button, input, textarea, select, label, img, video, summary, [role='button'], [contenteditable], [data-no-open]";
+
 export const PostCard = memo(function PostCard({
   post,
   currentProfileId,
@@ -41,6 +53,9 @@ export const PostCard = memo(function PostCard({
   isProfileView = false,
   displayDepth,
   isContinuation = false,
+  branchIndex = 0,
+  foldable = false,
+  noFold = false,
 }: PostCardProps) {
   const { currentProfile } = useAuth();
   const { currentInstance, showAllReplies } = useCurrentInstance();
@@ -54,6 +69,31 @@ export const PostCard = memo(function PostCard({
   } | null>(null);
   const [showDMModal, setShowDMModal] = useState(false);
   const [showReportDialog, setShowReportDialog] = useState(false);
+  const [branchOpen, setBranchOpen] = useState(false);
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const postPath = `/@${post.author.username}/${post.id}`;
+  // A scheduled post has no page until it is out.
+  const waiting =
+    !!post.scheduled_at &&
+    !post.published_at &&
+    new Date(post.scheduled_at) > new Date();
+
+  // A click on a post's text or empty space opens it, as its time does;
+  // links, buttons, pictures and selecting text work as they are.
+  const openPost = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target;
+    if (event.defaultPrevented || !(target instanceof Element)) return;
+    // Dialogs and menus are drawn elsewhere, but their clicks come here too,
+    // and a reply's click is the reply's.
+    if (!event.currentTarget.contains(target)) return;
+    if (target.closest("[data-post-card]") !== event.currentTarget) return;
+    if (target.closest(OWN_CLICK)) return;
+    if (window.getSelection()?.toString()) return;
+    if (waiting || decodeURIComponent(pathname) === postPath) return;
+    if (event.metaKey || event.ctrlKey) window.open(postPath, "_blank");
+    else navigate(postPath);
+  };
 
   // Check if current user is part of the conversation thread
   const currentUsername = currentProfile?.username;
@@ -85,8 +125,11 @@ export const PostCard = memo(function PostCard({
   ]);
 
   // Collapse thread by default if user is not part of it (unless community shows all replies)
+  // Only a post's own list collapses; the replies in it show theirs.
   const [isThreadCollapsed, setIsThreadCollapsed] = useState(
-    showAllReplies ? false : !isUserPartOfThread(),
+    noFold || showAllReplies || (displayDepth ?? post.depth ?? 0) > 0
+      ? false
+      : !isUserPartOfThread(),
   );
 
   // Filter replies to show only relevant ones (for collapsed view)
@@ -228,21 +271,18 @@ export const PostCard = memo(function PostCard({
             : `bg-card/80 ${!hideBorder ? "border-b border-border/70" : ""}`
       } overflow-hidden ${
         isReply && !isContinuation
-          ? `border-l-[3px] ${
-              depth === 1
-                ? "border-l-blossom"
-                : depth === 2
-                  ? "border-l-lilac"
-                  : depth === 3
-                    ? "border-l-mint"
-                    : depth === 4
-                      ? "border-l-sky-soft"
-                      : "border-l-butter"
-            }`
+          ? `border-l-[3px] ${THREAD_LINES[(depth - 1 + branchIndex) % THREAD_LINES.length]}`
           : ""
       } ${cardSize}`}
     >
-      <div className={padding}>
+      {/* The post's time is a link to the same page, for the keyboard. */}
+      {/* biome-ignore lint/a11y/noStaticElementInteractions: see above */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: see above */}
+      <div
+        data-post-card
+        onClick={openPost}
+        className={`${padding} ${waiting || showEditForm ? "" : "cursor-pointer"}`}
+      >
         {/* Header */}
         <PostCardHeader
           postId={post.id}
@@ -262,7 +302,7 @@ export const PostCard = memo(function PostCard({
 
         {/* Edit Form */}
         {showEditForm ? (
-          <div className="mt-4">
+          <div className="mt-4" data-no-open>
             <PostEditor
               post={post}
               onSaveSuccess={handleEditSuccess}
@@ -346,6 +386,7 @@ export const PostCard = memo(function PostCard({
         {/* Inline reply form */}
         {showReplyForm && !showEditForm && (
           <div
+            data-no-open
             className={`${
               isReply ? "mt-2 pl-2" : "mt-4 pl-4"
             } border-l-2 border-blossom/60`}
@@ -377,13 +418,30 @@ export const PostCard = memo(function PostCard({
               filteredReplies.length < post.replies.length;
 
             const totalReplyCount = post.reply_count ?? post.replies.length;
+            // One answer to a reply continues its line; several each start
+            // a line of their own, a step further in.
+            const branches = !isReply || post.replies.length > 1;
+
+            if (foldable && !branchOpen)
+              return (
+                <button
+                  type="button"
+                  onClick={() => setBranchOpen(true)}
+                  className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  <ChevronDown className="w-3 h-3" />
+                  이어진 답글 {countTotalReplies(post.replies)}개 더보기
+                </button>
+              );
 
             return (
               <div
-                className={`mt-3 pt-3 border-t border-border ${isReply ? "-ml-2" : ""}`}
+                className={
+                  isReply ? "mt-2 -ml-2" : "mt-3 pt-3 border-t border-border"
+                }
               >
                 {/* Show toggle button only if there are hidden replies */}
-                {hasHiddenReplies && !showAllReplies && (
+                {hasHiddenReplies && !showAllReplies && !isReply && !noFold && (
                   <button
                     type="button"
                     onClick={() => setIsThreadCollapsed(!isThreadCollapsed)}
@@ -403,27 +461,42 @@ export const PostCard = memo(function PostCard({
                 )}
                 {/* Always show replies (filtered when collapsed, all when expanded) */}
                 <div>
-                  {repliesToShow.map((reply) => {
-                    // Only increase depth when branching (parent has multiple
-                    // children), and only so far: a long back-and-forth would
-                    // leave no width to read on a phone.
-                    const childDisplayDepth =
-                      (post.replies?.length ?? 0) === 1 && depth > 0
-                        ? depth
-                        : Math.max(depth, Math.min(depth + 1, MAX_INDENT));
+                  {repliesToShow.map((reply, index) => {
+                    // Branches step in only so far: a long back-and-forth
+                    // would leave no width to read on a phone.
+                    const childDisplayDepth = branches
+                      ? Math.max(depth, Math.min(depth + 1, MAX_INDENT))
+                      : depth;
                     return (
-                      <PostCard
+                      <div
                         key={reply.id}
-                        post={reply}
-                        displayDepth={childDisplayDepth}
-                        isContinuation={childDisplayDepth <= depth}
-                        currentProfileId={currentProfileId}
-                        onDelete={onDelete}
-                        onRefresh={onRefresh}
-                        isCommunityOwner={isCommunityOwner}
-                        isModerator={isModerator}
-                        isProfileView={isProfileView}
-                      />
+                        className={branches && index > 0 ? "mt-3" : ""}
+                      >
+                        <PostCard
+                          post={reply}
+                          displayDepth={childDisplayDepth}
+                          isContinuation={childDisplayDepth <= depth}
+                          branchIndex={
+                            branches ? branchIndex + index : branchIndex
+                          }
+                          // A long branch folds when a newer one follows it, so
+                          // the newest is not far down.
+                          foldable={
+                            branches &&
+                            !noFold &&
+                            !showAllReplies &&
+                            index < repliesToShow.length - 1 &&
+                            countTotalReplies(reply.replies || []) >= 2
+                          }
+                          noFold={noFold}
+                          currentProfileId={currentProfileId}
+                          onDelete={onDelete}
+                          onRefresh={onRefresh}
+                          isCommunityOwner={isCommunityOwner}
+                          isModerator={isModerator}
+                          isProfileView={isProfileView}
+                        />
+                      </div>
                     );
                   })}
                 </div>

@@ -24,7 +24,8 @@ function prefetchPosts(qc: QueryClient, profileId: string) {
 
 function prefetchNotifications(qc: QueryClient, profileId: string) {
   qc.prefetchInfiniteQuery({
-    queryKey: ["notifications", profileId],
+    // The tab the page opens on (notifications.tsx).
+    queryKey: ["notifications", profileId, "all"],
     queryFn: () =>
       query("notifications:list", {
         profile_id: profileId,

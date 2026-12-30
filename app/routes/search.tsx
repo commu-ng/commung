@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { LoginButton } from "~/components/LoginButton";
 import { PostCard } from "~/components/post-card";
+import { FullPostContext } from "~/components/post/PostCardContent";
 import { ProfileAvatar } from "~/components/profile-avatar";
 import { ReplyContext } from "~/components/reply-context";
 import { EmptyState } from "~/components/shared/EmptyState";
@@ -488,22 +489,25 @@ export default function SearchPage() {
                 </div>
               </div>
 
-              <div className="space-y-4" ref={setResultsElement}>
-                {searchResults.map((post: Post) => (
-                  <div key={post.id}>
-                    <ReplyContext parent={post.parent_summary} />
-                    <PostCard
-                      post={post}
-                      // A found reply reads as a post of its own.
-                      displayDepth={0}
-                      currentProfileId={currentProfile?.id}
-                      onDelete={() => refetch()}
-                      isCommunityOwner={isCommunityOwner}
-                      isModerator={isModerator}
-                    />
-                  </div>
-                ))}
-              </div>
+              {/* In full, so the words found are never below the cut */}
+              <FullPostContext.Provider value={true}>
+                <div className="space-y-4" ref={setResultsElement}>
+                  {searchResults.map((post: Post) => (
+                    <div key={post.id}>
+                      <ReplyContext parent={post.parent_summary} />
+                      <PostCard
+                        post={post}
+                        // A found reply reads as a post of its own.
+                        displayDepth={0}
+                        currentProfileId={currentProfile?.id}
+                        onDelete={() => refetch()}
+                        isCommunityOwner={isCommunityOwner}
+                        isModerator={isModerator}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </FullPostContext.Provider>
 
               {/* Loading indicator for infinite scroll */}
               {isFetchingNextPage && (

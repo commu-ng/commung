@@ -47,7 +47,8 @@ async function countOf(ctx: QueryCtx, where: string, values: SqlValue[]) {
 /**
  * The timeline (GET /app/posts): root posts newest first, or by their last
  * reply when the community bumps on reply, each with its first replies (all
- * of them when the community shows all replies).
+ * of them when the community shows all replies). With `roots_only`, the
+ * posts alone: newest first, without their replies.
  */
 export async function list(ctx: QueryCtx, args: unknown) {
   const a = argsOf(args);
@@ -55,7 +56,8 @@ export async function list(ctx: QueryCtx, args: unknown) {
   const cursor = cursorOf(a.cursor);
   const viewer = await viewerProfile(ctx, a.profile_id);
   const settings = await settingsOf(ctx);
-  const bump = settings?.bump_on_reply === 1;
+  const rootsOnly = a.roots_only === true;
+  const bump = settings?.bump_on_reply === 1 && !rootsOnly;
   const base = `p.depth = 0 AND ${VISIBLE}`;
   let where = base;
   const values: SqlValue[] = [ctx.now];
@@ -80,8 +82,11 @@ export async function list(ctx: QueryCtx, args: unknown) {
   const { rows, hasMore } = firstOf(read, limit);
   const { posts } = await postsWithReplies(ctx, rows, {
     viewer,
-    replyLimit:
-      settings?.show_all_replies === 1 ? undefined : TIMELINE_REPLY_LIMIT,
+    replyLimit: rootsOnly
+      ? 0
+      : settings?.show_all_replies === 1
+        ? undefined
+        : TIMELINE_REPLY_LIMIT,
   });
   return page(posts, rows[rows.length - 1], hasMore, (last) =>
     bump ? `${last.bumped_at}|${last.id}` : last.id,
@@ -240,7 +245,45 @@ export async function announcements(ctx: QueryCtx, args: unknown) {
     [ctx.now],
   );
   const { posts } = await postsWithReplies(ctx, rows, { viewer });
-  return posts.map((post) => ({ ...post, announcement: true }));
+  return posts.map((post, index) => ({
+    ...post,
+    announcement: true,
+    // When a scheduled one came out, as latestAnnouncement has it.
+    scheduled_at: iso(rows[index]?.scheduled_at),
+  }));
+}
+
+/**
+ * The newest announcement and how many there are, for the bar on the home
+ * page, which subscribes to it: it reads only the announcements' index and
+ * one post. Null while there is none.
+ */
+export async function latestAnnouncement(ctx: QueryCtx) {
+  await requireMembership(ctx);
+  const where = `p.announcement = 1 AND p.depth = 0 AND ${VISIBLE}`;
+  const { rows } = await ctx.sql<{
+    id: string;
+    content: string;
+    content_warning: string | null;
+    shown_at: number;
+    username: string;
+  }>(
+    `SELECT p.id, substr(p.content, 1, 500) AS content, p.content_warning,
+       coalesce(p.scheduled_at, p.created_at) AS shown_at, pr.username
+     FROM posts p JOIN profiles pr ON pr.id = p.author_id
+     WHERE ${where} ORDER BY p.created_at DESC LIMIT 1`,
+    [ctx.now],
+  );
+  const latest = rows[0];
+  if (!latest) return null;
+  return {
+    id: latest.id,
+    username: latest.username,
+    // What a warning covers stays covered here too.
+    text: latest.content_warning ?? latest.content,
+    shown_at: iso(latest.shown_at),
+    count: await countOf(ctx, where, [ctx.now]),
+  };
 }
 
 /** The profile's bookmarked posts, latest bookmark first (GET /app/bookmarks). */
