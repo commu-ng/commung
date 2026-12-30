@@ -6,11 +6,13 @@ import {
   argsOf,
   type Ctx,
   id,
+  ids,
   invalid,
   type MutationCtx,
   notFound,
 } from "../modules/core.js";
 import {
+  type Adjustment,
   createCurrency,
   createItem,
   deleteCurrency,
@@ -18,9 +20,11 @@ import {
   failShop,
   grantCurrency,
   grantItem,
+  grantMany,
   type ItemParams,
   MAX_AMOUNT,
   purchaseItem,
+  revokeMany,
   updateCurrency,
   updateItem,
 } from "../modules/shop.js";
@@ -209,4 +213,61 @@ export async function adminGrant(ctx: MutationCtx, args: unknown) {
     );
   } else invalid(ctx, "kind 값이 올바르지 않습니다.");
   return null;
+}
+
+/** The currency (amount) or item (qty) that `kind` names. */
+function adjustmentOf(ctx: Ctx, a: Record<string, unknown>): Adjustment {
+  if (a.kind === "currency") {
+    const currencyId = id(ctx, a.currency_id, "currency_id");
+    const amount = optionalInt(ctx, a.amount, "수량", MAX_AMOUNT);
+    if (amount === undefined) invalid(ctx, "수량은 1 이상의 정수여야 합니다");
+    return { kind: "currency", currencyId, amount };
+  }
+  if (a.kind !== "item") invalid(ctx, "kind 값이 올바르지 않습니다.");
+  const itemId = id(ctx, a.item_id, "item_id");
+  return {
+    kind: "item",
+    itemId,
+    qty: optionalInt(ctx, a.qty, "수량", 1000) ?? 1,
+  };
+}
+
+function chosenProfiles(ctx: Ctx, a: Record<string, unknown>) {
+  const profileIds = ids(ctx, a.profile_ids, "profile_ids");
+  if (!profileIds.length) invalid(ctx, "프로필을 하나 이상 골라 주세요");
+  return profileIds;
+}
+
+/**
+ * Grants what adminGrant does to many profiles at once: `profile_ids` (100
+ * at most), or every member profile with `all: true`. A unique item goes to
+ * those without one. Answers { count }, how many profiles got it.
+ */
+export async function adminGrantMany(ctx: MutationCtx, args: unknown) {
+  const { member: actor } = await requireOwner(ctx);
+  const a = argsOf(args);
+  const profileIds = a.all === true ? null : chosenProfiles(ctx, a);
+  const reason = optionalNullableString(ctx, a.reason, "사유", 500) || null;
+  const what = adjustmentOf(ctx, a);
+  const count = await failShop(ctx, () =>
+    grantMany(ctx, { profileIds, what, actor, reason }),
+  );
+  return { count };
+}
+
+/**
+ * Takes currency or an item back from `profile_ids` (100 at most), with
+ * adminGrant's arguments: from every one of them, or from none when one
+ * holds less than that. Answers { count }.
+ */
+export async function adminRevokeMany(ctx: MutationCtx, args: unknown) {
+  const { member: actor } = await requireOwner(ctx);
+  const a = argsOf(args);
+  const profileIds = chosenProfiles(ctx, a);
+  const reason = optionalNullableString(ctx, a.reason, "사유", 500) || null;
+  const what = adjustmentOf(ctx, a);
+  const count = await failShop(ctx, () =>
+    revokeMany(ctx, { profileIds, what, actor, reason }),
+  );
+  return { count };
 }

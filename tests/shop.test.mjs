@@ -158,3 +158,98 @@ test("balances and quantities never go below zero in the database", async () => 
     ),
   );
 });
+
+test("the owner grants to every member profile, or to chosen ones, at once", async () => {
+  const { site, profiles, gold, sword, grant, balance, qty } = await withShop();
+  const owner = as("m-owner");
+  await site.mutate(
+    "bots:adminCreate",
+    { name: "봇", profile_name: "봇", profile_username: "helper" },
+    owner,
+  );
+  // The bot that answers slash commands makes its profile on first use.
+  await site.mutate("posts:create", { profile_id: profiles.alice, content: "/help" }, as("m-alice"));
+  await grant(profiles.alice, 5);
+  site.now += 1;
+  const members = Object.values(profiles);
+  const all = await site.mutate(
+    "shop:adminGrantMany",
+    { all: true, kind: "currency", currency_id: gold.id, amount: 30, reason: "기본 지급" },
+    owner,
+  );
+  assert.deepEqual(all, { count: members.length });
+  assert.equal(balance(profiles.alice), 35);
+  assert.equal(balance(profiles.bob), 30);
+  const logged = site.rows("SELECT profile_id, currency_delta, actor_member FROM shop_transactions WHERE reason = '기본 지급'");
+  assert.deepEqual(logged.map((row) => row.profile_id).sort(), [...members].sort());
+  assert.deepEqual([...new Set(logged.map((row) => `${row.currency_delta} ${row.actor_member}`))], ["30 m-owner"]);
+
+  // The log pages through the rows one grant wrote together.
+  const seen = [];
+  let cursor;
+  do {
+    const page = await site.query("shop:adminTransactions", { limit: 2, cursor }, owner);
+    seen.push(...page.data.map((t) => t.id));
+    cursor = page.pagination.next_cursor;
+  } while (cursor);
+  assert.equal(new Set(seen).size, members.length + 1);
+  assert.equal(seen.length, members.length + 1);
+
+  // A unique item goes to those without one, one each.
+  const swords = (profile_ids) =>
+    site.mutate("shop:adminGrantMany", { profile_ids, kind: "item", item_id: sword.id, qty: 3 }, owner);
+  assert.deepEqual(await swords([profiles.bob, profiles.bob]), { count: 1 });
+  assert.deepEqual(await swords([profiles.alice, profiles.bob]), { count: 1 });
+  assert.equal(qty(profiles.alice, sword.id), 1);
+  assert.equal(qty(profiles.bob, sword.id), 1);
+  assert.deepEqual(await swords([profiles.alice, profiles.bob]), { count: 0 });
+
+  // Nobody chosen, somebody who is not there, and members are refused.
+  assert.equal(await refusal(swords([])), "invalid");
+  assert.equal(await refusal(swords([profiles.alice, sword.id])), "profile_not_found");
+  assert.equal(
+    await refusal(
+      site.mutate(
+        "shop:adminGrantMany",
+        { all: true, kind: "currency", currency_id: gold.id, amount: 1 },
+        as("m-alice"),
+      ),
+    ),
+    "not_owner",
+  );
+});
+
+test("the owner takes back from every chosen profile, or from none", async () => {
+  const { site, profiles, gold, sword, potion, grant, balance, qty } = await withShop();
+  const revoke = (args, who = as("m-owner")) =>
+    site.mutate("shop:adminRevokeMany", { profile_ids: [profiles.alice, profiles.bob], ...args }, who);
+  const coins = (amount) => ({ kind: "currency", currency_id: gold.id, amount, reason: "룰렛" });
+  await grant(profiles.alice, 30);
+  await grant(profiles.bob, 10);
+  site.now += 1;
+  await assert.rejects(revoke(coins(11)), (error) => {
+    assert.equal(error.message, "잔액이 부족합니다: @bob");
+    return true;
+  });
+  assert.equal(balance(profiles.alice), 30);
+  assert.deepEqual(await revoke(coins(10)), { count: 2 });
+  assert.equal(balance(profiles.alice), 20);
+  assert.equal(balance(profiles.bob), 0);
+  assert.deepEqual(
+    site.rows("SELECT kind, source, currency_delta FROM shop_transactions WHERE reason = '룰렛'"),
+    [1, 2].map(() => ({ kind: "currency_charge", source: "owner_grant", currency_delta: -10 })),
+  );
+  // Items too, whether or not members could use them up.
+  for (const [item, count] of [[potion, 2], [sword, 1]]) {
+    await site.mutate(
+      "shop:adminGrant",
+      { kind: "item", profile_id: profiles.alice, item_id: item.id, qty: count },
+      as("m-owner"),
+    );
+    const args = { kind: "item", item_id: item.id, qty: count };
+    assert.equal(await refusal(revoke(args)), "insufficient_quantity");
+    await revoke({ ...args, profile_ids: [profiles.alice] });
+    assert.equal(qty(profiles.alice, item.id), 0);
+  }
+  assert.equal(await refusal(revoke(coins(1), as("m-alice"))), "not_owner");
+});

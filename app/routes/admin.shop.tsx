@@ -371,15 +371,17 @@ function GrantDialog({
   items: Item[];
   onClose: () => void;
 }) {
+  const [action, setAction] = useState<"grant" | "revoke">("grant");
   const [kind, setKind] = useState<"currency" | "item">("currency");
-  const [profileId, setProfileId] = useState("");
+  const [everyone, setEveryone] = useState(false);
   const [profileQuery, setProfileQuery] = useState("");
   const [profileResults, setProfileResults] = useState<ProfileSearchResult[]>(
     [],
   );
   const [showProfileDropdown, setShowProfileDropdown] = useState(false);
-  const [selectedProfile, setSelectedProfile] =
-    useState<ProfileSearchResult | null>(null);
+  const [selectedProfiles, setSelectedProfiles] = useState<
+    ProfileSearchResult[]
+  >([]);
   const [currencyId, setCurrencyId] = useState(
     currencies.find((c) => c.isDefault)?.id ?? currencies[0]?.id ?? "",
   );
@@ -392,46 +394,92 @@ function GrantDialog({
   const amountId = useId();
   const qtyId = useId();
   const reasonId = useId();
+  const toEveryone = action === "grant" && everyone;
+  const verb = action === "grant" ? "지급" : "회수";
 
   const mutation = useMutation({
     mutationFn: async () => {
-      if (!profileId) throw new Error("프로필 ID를 입력하세요");
-      const json =
+      const what =
         kind === "currency"
           ? {
               kind: "currency" as const,
-              profile_id: profileId,
               currency_id: currencyId,
               amount: Number.parseInt(amount, 10),
-              reason: reason || null,
             }
           : {
               kind: "item" as const,
-              profile_id: profileId,
               item_id: itemId,
               qty: Number.parseInt(qty, 10) || 1,
-              reason: reason || null,
             };
-      await orFail(mutate("shop:adminGrant", json), "지급에 실패했습니다");
+      const args = {
+        ...what,
+        reason: reason || null,
+        ...(toEveryone
+          ? { all: true }
+          : { profile_ids: selectedProfiles.map((p) => p.id) }),
+      };
+      const { count } = await orFail(
+        mutate<{ count: number }>(
+          action === "grant" ? "shop:adminGrantMany" : "shop:adminRevokeMany",
+          args,
+        ),
+        `${verb}에 실패했습니다`,
+      );
+      return count;
     },
-    onSuccess: () => {
-      toast.success("지급되었습니다");
+    onSuccess: (count) => {
+      // A unique item goes only to those without one.
+      if (!count) {
+        toast.info("이미 모두 가지고 있는 상품입니다");
+        return;
+      }
+      toast.success(
+        action === "grant"
+          ? `프로필 ${count}개에 지급했습니다`
+          : `프로필 ${count}개에서 회수했습니다`,
+      );
       queryClient.invalidateQueries({ queryKey: ["shop-transactions", slug] });
       onClose();
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const addProfile = (p: ProfileSearchResult) => {
+    setSelectedProfiles((prev) =>
+      prev.some((x) => x.id === p.id) ? prev : [...prev, p],
+    );
+    setProfileQuery("");
+    setProfileResults([]);
+    setShowProfileDropdown(false);
+  };
+
   return (
     <DialogContent>
       <DialogHeader>
-        <DialogTitle>지급</DialogTitle>
+        <DialogTitle>지급 · 회수</DialogTitle>
         <DialogDescription>
-          특정 프로필에게 통화나 상품을 직접 지급합니다.
+          통화나 상품을 여러 프로필에 한 번에 지급하거나 회수합니다.
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant={action === "grant" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setAction("grant")}
+          >
+            지급
+          </Button>
+          <Button
+            type="button"
+            variant={action === "revoke" ? "default" : "outline"}
+            size="sm"
+            onClick={() => setAction("revoke")}
+          >
+            회수
+          </Button>
+          <span className="w-px bg-border mx-1" aria-hidden="true" />
           <Button
             type="button"
             variant={kind === "currency" ? "default" : "outline"}
@@ -449,75 +497,86 @@ function GrantDialog({
             상품
           </Button>
         </div>
-        <div className="relative">
-          <Label htmlFor={profileInputId}>받는 프로필</Label>
-          {selectedProfile ? (
-            <div className="flex items-center justify-between gap-2 mt-1 px-3 py-2 rounded-md border bg-muted">
-              <span className="text-sm">
-                <span className="font-medium">{selectedProfile.name}</span>{" "}
-                <span className="text-muted-foreground">
-                  @{selectedProfile.username}
-                </span>
-              </span>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setSelectedProfile(null);
-                  setProfileId("");
-                  setProfileQuery("");
-                  setShowProfileDropdown(true);
-                }}
-              >
-                변경
-              </Button>
-            </div>
-          ) : (
-            <>
-              <Input
-                id={profileInputId}
-                value={profileQuery}
-                onChange={async (e) => {
-                  const q = e.target.value;
-                  setProfileQuery(q);
-                  setShowProfileDropdown(true);
-                  try {
-                    setProfileResults(
-                      await query<ProfileSearchResult[]>("shop:adminProfiles", {
-                        q,
-                      }),
-                    );
-                  } catch {
-                    /* ignore */
-                  }
-                }}
-                onFocus={() => setShowProfileDropdown(true)}
-                placeholder="이름 또는 사용자명으로 검색"
-              />
-              {showProfileDropdown && profileResults.length > 0 && (
-                <div className="absolute left-0 right-0 z-10 mt-1 max-h-48 overflow-y-auto rounded-md border bg-card shadow-md">
-                  {profileResults.map((p) => (
+        {action === "grant" && (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={everyone}
+              onChange={(e) => setEveryone(e.target.checked)}
+              className="h-4 w-4 accent-[var(--primary)]"
+            />
+            모든 멤버의 프로필에 지급 (봇 제외, 프로필이 여럿이면 각각)
+          </label>
+        )}
+        {!toEveryone && (
+          <div className="relative">
+            <Label htmlFor={profileInputId}>
+              {action === "grant" ? "받는 프로필" : "회수할 프로필"} (여러 개
+              선택 가능)
+            </Label>
+            {selectedProfiles.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-1.5">
+                {selectedProfiles.map((p) => (
+                  <span
+                    key={p.id}
+                    className="inline-flex items-center gap-1 pl-2 pr-1 h-7 rounded-md border border-primary/50 bg-primary/10 text-sm"
+                  >
+                    {p.name}
+                    <span className="text-muted-foreground">@{p.username}</span>
                     <button
-                      key={p.id}
                       type="button"
-                      className="w-full text-left px-3 py-2 text-sm hover:bg-accent"
-                      onClick={() => {
-                        setSelectedProfile(p);
-                        setProfileId(p.id);
-                        setShowProfileDropdown(false);
-                      }}
+                      aria-label={`${p.name} 빼기`}
+                      className="p-0.5 rounded hover:bg-accent"
+                      onClick={() =>
+                        setSelectedProfiles((prev) =>
+                          prev.filter((x) => x.id !== p.id),
+                        )
+                      }
                     >
-                      <span className="font-medium">{p.name}</span>{" "}
-                      <span className="text-muted-foreground">
-                        @{p.username}
-                      </span>
+                      ×
                     </button>
-                  ))}
-                </div>
-              )}
-            </>
-          )}
-        </div>
+                  </span>
+                ))}
+              </div>
+            )}
+            <Input
+              id={profileInputId}
+              className="mt-1.5"
+              value={profileQuery}
+              onChange={async (e) => {
+                const q = e.target.value;
+                setProfileQuery(q);
+                setShowProfileDropdown(true);
+                try {
+                  setProfileResults(
+                    await query<ProfileSearchResult[]>("shop:adminProfiles", {
+                      q,
+                    }),
+                  );
+                } catch {
+                  /* ignore */
+                }
+              }}
+              onFocus={() => setShowProfileDropdown(true)}
+              placeholder="이름 또는 사용자명으로 검색해서 추가"
+            />
+            {showProfileDropdown && profileResults.length > 0 && (
+              <div className="absolute left-0 right-0 z-10 mt-1 max-h-48 overflow-y-auto rounded-md border bg-card shadow-md">
+                {profileResults.map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className="w-full text-left px-3 py-2 text-sm hover:bg-accent"
+                    onClick={() => addProfile(p)}
+                  >
+                    <span className="font-medium">{p.name}</span>{" "}
+                    <span className="text-muted-foreground">@{p.username}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {kind === "currency" ? (
           <div className="grid grid-cols-2 gap-3">
             <div>
@@ -582,7 +641,7 @@ function GrantDialog({
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             maxLength={500}
-            placeholder="이벤트 보상"
+            placeholder={action === "grant" ? "이벤트 보상" : "잘못 지급"}
           />
         </div>
       </div>
@@ -592,13 +651,19 @@ function GrantDialog({
         </Button>
         <Button
           disabled={
-            !profileId ||
+            (!toEveryone && selectedProfiles.length === 0) ||
             (kind === "currency" ? !amount : !itemId || !qty) ||
             mutation.isPending
           }
           onClick={() => mutation.mutate()}
         >
-          {mutation.isPending ? "지급 중..." : "지급"}
+          {mutation.isPending
+            ? `${verb} 중...`
+            : toEveryone
+              ? "전체 지급"
+              : selectedProfiles.length > 1
+                ? `${selectedProfiles.length}개 프로필 ${verb}`
+                : verb}
         </Button>
       </DialogFooter>
     </DialogContent>
@@ -774,11 +839,18 @@ function TransactionRow({ txn }: { txn: Transaction }) {
     item_purchase: "상품 구매",
     item_consume: "상품 소비",
   };
+  const revokedLabel: Record<string, string> = {
+    currency_charge: "통화 회수",
+    item_consume: "상품 회수",
+  };
   return (
     <div className="flex items-center justify-between gap-3 py-2 text-sm border-b last:border-b-0">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
-          <span className="font-medium">{kindLabel[txn.kind] ?? txn.kind}</span>
+          <span className="font-medium">
+            {(txn.source === "owner_grant" && revokedLabel[txn.kind]) ||
+              (kindLabel[txn.kind] ?? txn.kind)}
+          </span>
           <Badge variant="outline" className="font-mono text-xs">
             {txn.source}
           </Badge>
@@ -853,7 +925,7 @@ function ShopPage() {
             <DialogTrigger asChild>
               <Button disabled={currencies.length === 0 && items.length === 0}>
                 <Gift className="w-4 h-4 mr-2" />
-                지급
+                지급 · 회수
               </Button>
             </DialogTrigger>
             {granting && (

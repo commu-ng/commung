@@ -4,7 +4,7 @@
 // grant writes nothing: balances and quantities never go below zero, and a
 // unique item is held once. Rows answer in commung's shapes (camelCase, as
 // its API passed its rows through).
-import { bool, type Ctx, iso, type MutationCtx, uuidv7 } from "./core.js";
+import { bool, type Ctx, iso, list, type MutationCtx, uuidv7 } from "./core.js";
 
 export const CURRENCY_NAME_MAX = 50;
 export const NAME_MAX = 100;
@@ -616,6 +616,183 @@ export async function consumeItem(
     reason: p.reason,
     actor: p.actor,
   });
+}
+
+// ---------- The owner's adjustments, for many profiles at once ----------
+
+/** An amount of a currency, or a quantity of an item. */
+export type Adjustment =
+  | { kind: "currency"; currencyId: string; amount: number }
+  | { kind: "item"; itemId: string; qty: number };
+
+interface AdjustmentParams {
+  what: Adjustment;
+  actor: string;
+  reason: string | null;
+}
+
+/**
+ * The profiles a grant to everyone reaches: activated, not deleted, and not
+ * a bot's (the owner's bots or the one that answers slash commands).
+ */
+async function memberProfiles(ctx: Ctx) {
+  const { rows } = await ctx.sql<{ id: string }>`
+    SELECT p.id FROM profiles p
+    WHERE p.activated_at IS NOT NULL AND p.deleted_at IS NULL
+      AND p.id NOT IN (SELECT profile_id FROM bots)
+      AND p.id IS NOT (SELECT command_bot_profile_id FROM settings WHERE id = 1)`;
+  return rows.map((row) => row.id);
+}
+
+/** `profileIds`, or a refusal when one is not a live profile. */
+async function liveProfiles(ctx: Ctx, profileIds: readonly string[]) {
+  const { rows } = await ctx.sql<{ id: string }>`
+    SELECT id FROM profiles WHERE deleted_at IS NULL
+      AND id IN (SELECT value FROM json_each(${list(profileIds)}))`;
+  if (rows.length !== new Set(profileIds).size)
+    throw new ShopError(
+      "NOT_FOUND",
+      "프로필을 찾을 수 없습니다",
+      "profile_not_found",
+    );
+  return rows.map((row) => row.id);
+}
+
+/** Each profile with a new row ID, for `json_each`: [[row ID, profile ID], …]. */
+const withRowIds = (ctx: MutationCtx, profileIds: readonly string[]) =>
+  JSON.stringify(profileIds.map((id) => [uuidv7(ctx.now), id]));
+
+/** One transaction row per profile, so each one's history shows it. */
+async function recordMany(
+  ctx: MutationCtx,
+  profileIds: readonly string[],
+  t: Omit<TransactionRecord, "profileId">,
+) {
+  await ctx.sql`
+    INSERT INTO shop_transactions (id, profile_id, kind, source, currency_id, currency_delta, item_id, item_qty_delta, reason, actor_member, created_at)
+    SELECT value ->> 0, value ->> 1, ${t.kind}, ${t.source}, ${t.currencyId ?? null},
+      ${t.currencyDelta ?? null}, ${t.itemId ?? null}, ${t.itemQtyDelta ?? null}, ${t.reason ?? null},
+      ${t.actor ?? null}, ${ctx.now}
+    FROM json_each(${withRowIds(ctx, profileIds)})`;
+}
+
+/**
+ * Grants currency or an item to `profileIds`, or to every member profile
+ * when it is null, in a handful of statements however many there are.
+ * A unique item goes only to those without one. Answers how many got it.
+ */
+export async function grantMany(
+  ctx: MutationCtx,
+  p: AdjustmentParams & { profileIds: readonly string[] | null },
+): Promise<number> {
+  const { what } = p;
+  validateReason(p.reason);
+  if (what.kind === "currency") {
+    validateAmount(what.amount);
+    await validateCurrencyExists(ctx, what.currencyId);
+    const to = p.profileIds
+      ? await liveProfiles(ctx, p.profileIds)
+      : await memberProfiles(ctx);
+    if (!to.length) return 0;
+    await ctx.sql`
+      INSERT INTO shop_balances (id, profile_id, currency_id, amount, updated_at)
+      SELECT value ->> 0, value ->> 1, ${what.currencyId}, ${what.amount}, ${ctx.now}
+      FROM json_each(${withRowIds(ctx, to)}) WHERE true
+      ON CONFLICT (profile_id, currency_id) DO UPDATE
+      SET amount = amount + excluded.amount, updated_at = excluded.updated_at`;
+    await recordMany(ctx, to, {
+      kind: "currency_grant",
+      source: "owner_grant",
+      currencyId: what.currencyId,
+      currencyDelta: what.amount,
+      reason: p.reason,
+      actor: p.actor,
+    });
+    return to.length;
+  }
+  validateAmount(what.qty);
+  const item = await validateItemExists(ctx, what.itemId);
+  const qty = item.isUnique ? 1 : what.qty;
+  let to = p.profileIds
+    ? await liveProfiles(ctx, p.profileIds)
+    : await memberProfiles(ctx);
+  if (item.isUnique) {
+    const { rows } = await ctx.sql<{ profile_id: string }>`
+      SELECT profile_id FROM shop_inventory
+      WHERE item_id = ${what.itemId} AND qty > 0`;
+    const owners = new Set(rows.map((row) => row.profile_id));
+    to = to.filter((id) => !owners.has(id));
+  }
+  if (!to.length) return 0;
+  await ctx.sql`
+    INSERT INTO shop_inventory (id, profile_id, item_id, qty, granted_at, updated_at)
+    SELECT value ->> 0, value ->> 1, ${what.itemId}, ${qty}, ${ctx.now}, ${ctx.now}
+    FROM json_each(${withRowIds(ctx, to)}) WHERE true
+    ON CONFLICT (profile_id, item_id) DO UPDATE
+    SET qty = qty + excluded.qty, updated_at = excluded.updated_at`;
+  await recordMany(ctx, to, {
+    kind: "item_grant",
+    source: "owner_grant",
+    itemId: what.itemId,
+    itemQtyDelta: qty,
+    reason: p.reason,
+    actor: p.actor,
+  });
+  return to.length;
+}
+
+/**
+ * Takes currency or an item back from `profileIds` (a mistaken grant, a
+ * game lost): from all of them, or from none when one holds too little,
+ * whom the refusal names. Answers how many it took from.
+ */
+export async function revokeMany(
+  ctx: MutationCtx,
+  p: AdjustmentParams & { profileIds: readonly string[] },
+): Promise<number> {
+  const { what } = p;
+  validateReason(p.reason);
+  const currency = what.kind === "currency";
+  const amount = currency ? what.amount : what.qty;
+  validateAmount(amount);
+  if (currency) await validateCurrencyExists(ctx, what.currencyId);
+  else await validateItemExists(ctx, what.itemId);
+  const from = await liveProfiles(ctx, p.profileIds);
+  const [table, column, thing, thingId] = currency
+    ? ["shop_balances", "amount", "currency_id", what.currencyId]
+    : ["shop_inventory", "qty", "item_id", what.itemId];
+  const { rows: short } = await ctx.sql<{ username: string }>(
+    `SELECT p.username FROM profiles p
+     LEFT JOIN ${table} h ON h.profile_id = p.id AND h.${thing} = ?
+     WHERE p.id IN (SELECT value FROM json_each(?))
+       AND coalesce(h.${column}, 0) < ?
+     ORDER BY p.username`,
+    [thingId, list(from), amount],
+  );
+  if (short.length) {
+    const names = short.slice(0, 5).map((row) => `@${row.username}`);
+    if (short.length > 5) names.push(`외 ${short.length - 5}명`);
+    throw invalid(
+      `${currency ? "잔액이" : "보유 수량이"} 부족합니다: ${names.join(", ")}`,
+      currency ? "insufficient_balance" : "insufficient_quantity",
+    );
+  }
+  await ctx.sql(
+    `UPDATE ${table} SET ${column} = ${column} - ?, updated_at = ?
+     WHERE ${thing} = ? AND profile_id IN (SELECT value FROM json_each(?))`,
+    [amount, ctx.now, thingId, list(from)],
+  );
+  await recordMany(ctx, from, {
+    kind: currency ? "currency_charge" : "item_consume",
+    source: "owner_grant",
+    currencyId: currency ? what.currencyId : null,
+    currencyDelta: currency ? -amount : null,
+    itemId: currency ? null : what.itemId,
+    itemQtyDelta: currency ? null : -amount,
+    reason: p.reason,
+    actor: p.actor,
+  });
+  return from.length;
 }
 
 // ---------- Transaction log ----------
