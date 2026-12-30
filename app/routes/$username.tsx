@@ -8,6 +8,7 @@ import { ProfileAvatar } from "~/components/profile-avatar";
 import { ProfileInventory } from "~/components/profile-inventory";
 import { ReplyContext } from "~/components/reply-context";
 import { LoadingState } from "~/components/shared/LoadingState";
+import { LoadMoreError } from "~/components/shared/LoadMoreError";
 import { Spinner } from "~/components/ui/spinner";
 import {
   Empty,
@@ -18,6 +19,7 @@ import {
 } from "~/components/ui/empty";
 import { useAuth } from "~/hooks/useAuth";
 import { useCurrentInstance } from "~/hooks/useCurrentInstance";
+import { useGoBack } from "~/hooks/useGoBack";
 import { query, reasonOf } from "~/lib/naru";
 import { getGradientForUser } from "~/lib/gradient-utils";
 import { getReadOnlyMarkdownInstance } from "~/lib/markdown-utils";
@@ -27,6 +29,7 @@ import type { Profile } from "~/types/profile";
 export default function ProfileProfile() {
   const { username } = useParams();
   const navigate = useNavigate();
+  const goBack = useGoBack();
   const { user, currentProfile } = useAuth();
 
   const { isOwner: isCommunityOwner, isModerator } = useCurrentInstance();
@@ -81,6 +84,7 @@ export default function ProfileProfile() {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     isLoading: isPostsLoading,
     isError: isPostsError,
     refetch: refetchPosts,
@@ -111,12 +115,13 @@ export default function ProfileProfile() {
 
   const posts = postsData?.pages.flatMap((page) => page.data) ?? [];
 
-  // Infinite scroll trigger
+  // Infinite scroll trigger; a page that failed waits for its retry button
+  // rather than being asked for again on every scroll.
   const loadMore = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
       fetchNextPage();
     }
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   // Scroll event listener for infinite scroll
   useEffect(() => {
@@ -181,9 +186,10 @@ export default function ProfileProfile() {
           <div className="flex items-center gap-4">
             <button
               type="button"
-              onClick={() => navigate("/")}
+              onClick={goBack}
               className="p-2 rounded-full hover:bg-accent transition-colors"
               title="뒤로 가기"
+              aria-label="뒤로 가기"
             >
               <ArrowLeft className="h-5 w-5 text-muted-foreground" />
             </button>
@@ -282,7 +288,7 @@ export default function ProfileProfile() {
                 <Spinner className="h-6 w-6 mx-auto mb-4" />
                 <p className="text-muted-foreground">게시물을 불러오는 중...</p>
               </div>
-            ) : isPostsError ? (
+            ) : isPostsError && posts.length === 0 ? (
               <Empty className="bg-card rounded-2xl shadow-sm border border-border">
                 <EmptyHeader>
                   <EmptyMedia variant="icon">
@@ -327,6 +333,13 @@ export default function ProfileProfile() {
                 {/* Loading indicator for infinite scroll */}
                 {isFetchingNextPage && (
                   <LoadingState message="더 많은 게시물을 불러오는 중..." />
+                )}
+
+                {isFetchNextPageError && !isFetchingNextPage && (
+                  <LoadMoreError
+                    what="게시물"
+                    onRetry={() => fetchNextPage()}
+                  />
                 )}
 
                 {/* End of content indicator */}

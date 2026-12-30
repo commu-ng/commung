@@ -27,6 +27,9 @@ function countTotalReplies(replies: Post[]): number {
   return count;
 }
 
+/** How many steps replies indent before they stop moving in. */
+const MAX_INDENT = 4;
+
 export const PostCard = memo(function PostCard({
   post,
   currentProfileId,
@@ -401,11 +404,13 @@ export const PostCard = memo(function PostCard({
                 {/* Always show replies (filtered when collapsed, all when expanded) */}
                 <div>
                   {repliesToShow.map((reply) => {
-                    // Only increase depth when branching (parent has multiple children)
+                    // Only increase depth when branching (parent has multiple
+                    // children), and only so far: a long back-and-forth would
+                    // leave no width to read on a phone.
                     const childDisplayDepth =
                       (post.replies?.length ?? 0) === 1 && depth > 0
                         ? depth
-                        : depth + 1;
+                        : Math.max(depth, Math.min(depth + 1, MAX_INDENT));
                     return (
                       <PostCard
                         key={reply.id}

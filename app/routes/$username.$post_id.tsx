@@ -6,6 +6,7 @@ import { PostCard } from "~/components/post-card";
 import { Spinner } from "~/components/ui/spinner";
 import { useAuth } from "~/hooks/useAuth";
 import { useCurrentInstance } from "~/hooks/useCurrentInstance";
+import { useGoBack } from "~/hooks/useGoBack";
 import { query, reasonOf } from "~/lib/naru";
 import type { Page, Post } from "~/types/post";
 
@@ -14,6 +15,7 @@ const REPLIES_PER_PAGE = 20;
 export default function PostDetail() {
   const { username, post_id } = useParams();
   const navigate = useNavigate();
+  const goBack = useGoBack();
   const queryClient = useQueryClient();
   const { currentProfile } = useAuth();
 
@@ -198,9 +200,10 @@ export default function PostDetail() {
           <div className="flex items-center gap-4">
             <button
               type="button"
-              onClick={() => navigate("/")}
+              onClick={goBack}
               className="p-2 rounded-full hover:bg-accent transition-colors"
               title="뒤로 가기"
+              aria-label="뒤로 가기"
             >
               <ArrowLeft className="h-5 w-5 text-muted-foreground" />
             </button>
