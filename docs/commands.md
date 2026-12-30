@@ -40,8 +40,9 @@ export const BUILTIN_COMMANDS: readonly Command[] = [
 ```
 
 That is all: the composer suggests it, `/help` lists it, and a post that is
-just `/greet 앨리스` gets the reply from the community's bot (@bot).
-`tests/commands.test.mjs` fails if a file is not listed or is named
+just `/greet 앨리스` gets the reply from the community's bot (@bot). So does a
+reply that begins with mentions, as the composer writes them (`@alice /greet
+앨리스`). `tests/commands.test.mjs` fails if a file is not listed or is named
 differently from its command.
 
 What `run` gets (`naru/modules/command-kit.ts`):

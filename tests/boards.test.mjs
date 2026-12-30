@@ -194,6 +194,36 @@ test("replies nest by depth, notify the post's and the reply's authors, and dele
   );
 });
 
+test("deleting a nested reply takes everything under it, not what is beside it", async () => {
+  const { site, profiles } = await withBoard();
+  const post = await site.mutate(
+    "boards:createPost",
+    { slug: "free", profile_id: profiles.alice, title: "글", content: "내용" },
+    as("m-alice"),
+  );
+  const reply = async (content, inReplyTo) => {
+    site.now += 1;
+    return (
+      await site.mutate(
+        "boards:createReply",
+        { post_id: post.id, profile_id: profiles.alice, content, in_reply_to_id: inReplyTo },
+        as("m-alice"),
+      )
+    ).id;
+  };
+  const top = await reply("0");
+  const branch = await reply("1", top);
+  await reply("옆", top);
+  let last = branch;
+  for (const content of ["2", "3", "4"]) last = await reply(content, last);
+  site.now += 1;
+  await site.mutate("boards:deleteReply", { reply_id: branch, profile_id: profiles.alice }, as("m-alice"));
+  assert.deepEqual(
+    site.rows("SELECT content FROM board_replies WHERE deleted_at IS NULL ORDER BY id").map((row) => row.content),
+    ["0", "옆"],
+  );
+});
+
 test("a board without comments refuses replies", async () => {
   const { site, profiles, board } = await withBoard();
   await site.mutate(

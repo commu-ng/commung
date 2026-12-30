@@ -259,6 +259,50 @@ test("the bot API: a token acts as the bot's profile", async () => {
   assert.equal(await refusal(site.query("bot:posts", { token: expiring.token }, VISITOR)), "invalid_token");
 });
 
+test("a command runs in a reply after the mentions the reply starts with", async () => {
+  const { site, profiles } = await community();
+  const root = await site.mutate("posts:create", { profile_id: profiles.alice, content: "안녕" }, as("m-alice"));
+  const answers = async (content) => {
+    site.now += 1000;
+    const { id } = await site.mutate(
+      "posts:create",
+      { profile_id: profiles.bob, content, in_reply_to_id: root.id },
+      as("m-bob"),
+    );
+    return site.rows("SELECT content FROM posts WHERE in_reply_to_id = ?", id).map((row) => row.content);
+  };
+  assert.match((await answers("@alice /roll 1d6"))[0], /1d6/i);
+  assert.equal((await answers("@alice @bob /roll 1d6")).length, 1);
+  assert.deepEqual(await answers("@alice 이렇게 /roll 1d6"), []);
+
+  // A bot program mentioned in a reply hears the command too.
+  const bot = await site.mutate(
+    "bots:adminCreate",
+    { name: "날씨", profile_name: "날씨봇", profile_username: "weather" },
+    as("m-owner"),
+  );
+  const { token } = await site.mutate("bots:adminCreateToken", { bot_id: bot.id }, as("m-owner"));
+  assert.deepEqual(await answers("@weather /forecast 서울"), []);
+  const { data } = await site.query("bot:mentions", { token }, VISITOR);
+  assert.deepEqual(data.map((post) => [post.reasons, post.command]), [
+    [["mention", "command"], { name: "forecast", args: "서울" }],
+  ]);
+});
+
+test("a bot edits its own post that had been scheduled once it is published", async () => {
+  const { site } = await community();
+  const bot = await site.mutate(
+    "bots:adminCreate",
+    { name: "알림", profile_name: "알림봇", profile_username: "notice" },
+    as("m-owner"),
+  );
+  const { token } = await site.mutate("bots:adminCreateToken", { bot_id: bot.id }, as("m-owner"));
+  const post = await site.mutate("bot:createPost", { token, content: "오타" }, VISITOR);
+  site.run("UPDATE posts SET scheduled_at = published_at WHERE id = ?", post.id);
+  const edited = await site.mutate("bot:updatePost", { token, post_id: post.id, content: "고침" }, VISITOR);
+  assert.equal(edited.content, "고침");
+});
+
 test("bot:mentions: posts that mention the bot, reply to it, or hold a command for it", async () => {
   const { site, profiles } = await community();
   const bot = await site.mutate(

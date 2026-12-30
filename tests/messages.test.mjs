@@ -316,6 +316,12 @@ test("group messages: images, pushes, reactions, deletion, read state", async ()
   await send(alice, profiles.alice, "반가워");
 
   const listFor = async (who, profileId) => site.query("groupChats:list", { profile_id: profileId }, who);
+  // The menu's badge counts them with the direct messages.
+  const badge = async (who, profileId) =>
+    (await site.query("messages:unreadCount", { profile_id: profileId }, who)).count;
+  await dm(site, bob, profiles.bob, profiles.alice, "둘이서");
+  assert.equal(await badge(alice, profiles.alice), 3);
+  assert.equal(await badge(carol, profiles.carol), 2);
   let [entry] = await listFor(alice, profiles.alice);
   assert.equal(entry.unread_count, 2);
   assert.equal(entry.last_message.content, "반가워");
@@ -325,6 +331,7 @@ test("group messages: images, pushes, reactions, deletion, read state", async ()
   await site.mutate("groupChats:markRead", { group_chat_id: chat.id, profile_id: profiles.alice }, alice);
   [entry] = await listFor(alice, profiles.alice);
   assert.equal(entry.unread_count, 0);
+  assert.equal(await badge(alice, profiles.alice), 1);
   [entry] = await listFor(bob, profiles.bob);
   assert.equal(entry.unread_count, 2);
 

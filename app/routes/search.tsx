@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { LoginButton } from "~/components/LoginButton";
 import { PostCard } from "~/components/post-card";
+import { ReplyContext } from "~/components/reply-context";
 import { EmptyState } from "~/components/shared/EmptyState";
 import { LoadingState } from "~/components/shared/LoadingState";
 import { Spinner } from "~/components/ui/spinner";
@@ -25,7 +26,7 @@ export default function SearchPage() {
     isLoading: authLoading,
     consoleUrl,
   } = useAuth();
-  const { currentInstance } = useCurrentInstance();
+  const { isOwner: isCommunityOwner, isModerator } = useCurrentInstance();
   const POSTS_PER_PAGE = 20;
 
   // Get query from URL or empty string
@@ -233,12 +234,18 @@ export default function SearchPage() {
               </div>
 
               {searchResults.map((post: Post) => (
-                <PostCard
-                  key={post.id}
-                  post={post}
-                  currentProfileId={currentProfile?.id}
-                  onDelete={() => refetch()}
-                />
+                <div key={post.id}>
+                  <ReplyContext parent={post.parent_summary} />
+                  <PostCard
+                    post={post}
+                    // A found reply reads as a post of its own.
+                    displayDepth={0}
+                    currentProfileId={currentProfile?.id}
+                    onDelete={() => refetch()}
+                    isCommunityOwner={isCommunityOwner}
+                    isModerator={isModerator}
+                  />
+                </div>
               ))}
 
               {/* Loading indicator for infinite scroll */}

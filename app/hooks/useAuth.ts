@@ -40,19 +40,21 @@ export function useAuth(): AuthState {
   } = useCurrentProfileState();
 
   // Get current profile from available profiles, defaulting to primary profile
-  const currentProfile = currentProfileId
-    ? availableProfiles.find((profile) => profile.id === currentProfileId) ||
-      null
-    : availableProfiles.find((profile) => profile.is_primary) ||
-      availableProfiles[0];
+  // A remembered profile that is gone (another account, deleted) falls back
+  // to the primary one too.
+  const currentProfile =
+    (currentProfileId &&
+      availableProfiles.find((profile) => profile.id === currentProfileId)) ||
+    availableProfiles.find((profile) => profile.is_primary) ||
+    availableProfiles[0];
 
-  // Set initial profile to primary when profiles are loaded (only once)
+  // Set initial profile to primary when profiles are loaded (only once),
+  // unless the profile remembered from before a reload is still ours.
   useEffect(() => {
-    if (
-      availableProfiles.length > 0 &&
-      currentProfileId === null &&
-      !hasSetInitialProfile
-    ) {
+    const remembered =
+      currentProfileId !== null &&
+      availableProfiles.some((profile) => profile.id === currentProfileId);
+    if (availableProfiles.length > 0 && !remembered && !hasSetInitialProfile) {
       const primaryProfile = availableProfiles.find(
         (profile) => profile.is_primary,
       );

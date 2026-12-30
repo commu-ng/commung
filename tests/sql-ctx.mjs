@@ -16,7 +16,8 @@
 // passwords (hashed here as a plain marker, not a real hash); a
 // statement's limits (100 bound values, 1,000 rows) and a call's 100
 // operations, each ctx.sql statement and Math.random() counted as Naru counts
-// them (site.operations is the last call's count). What it does not:
+// them (site.operations is the last call's count); and the words Naru
+// refuses in a site's SQL (REFUSED), in migrations too. What it does not:
 // Naru's checks on names, a call's other limits,
 // and the 3-second statement time.
 import { DatabaseSync } from "node:sqlite";
@@ -51,6 +52,20 @@ const WRITES =
   /^\s*(INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER)\b|^\s*WITH\b[\s\S]*\)\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i;
 const bind = (value) =>
   typeof value === "boolean" ? (value ? 1 : 0) : (value ?? null);
+
+// Words Naru lets no site SQL use, though SQLite runs them (REFUSED in
+// src/sql.ts of naru-pub/runtime): a statement holding one fails there.
+const REFUSED =
+  /\b(PRAGMA|ATTACH|DETACH|TRIGGER|RECURSIVE|ROLLBACK|SAVEPOINT|VACUUM)\b/i;
+/** Quoted text and comments, which may hold any word. */
+const QUOTED =
+  /'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\//g;
+
+/** Throws as Naru does where `sql` holds a word it refuses. */
+export function checkSql(sql) {
+  const word = REFUSED.exec(sql.replace(QUOTED, " "))?.[1];
+  if (word) throw new Error(`Invalid SQL: Naru refuses ${word.toUpperCase()}.`);
+}
 
 /** The site's migrations' file names in dist/, in the order Naru applies them. */
 async function migrationNames() {
@@ -94,7 +109,10 @@ const NARU_VIEWS = `
 export function database(sql) {
   const db = new DatabaseSync(":memory:");
   db.exec(NARU_VIEWS);
-  for (const text of sql) db.exec(text);
+  for (const text of sql) {
+    checkSql(text);
+    db.exec(text);
+  }
   return db;
 }
 
@@ -122,6 +140,7 @@ export function sqlOf(db, kind = "mutation") {
         new Error("Invalid SQL: at most 100 values are bound."),
       );
     try {
+      checkSql(statement);
       const prepared = db.prepare(statement);
       const params = bound.map(bind);
       if (!writes || /\bRETURNING\b/i.test(statement)) {

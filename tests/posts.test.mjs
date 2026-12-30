@@ -290,7 +290,47 @@ test("editing keeps history, only by the author; search follows the edit", async
   assert.equal(history[0].content, "첫번째 내용 #태그");
   assert.equal(history[0].edited_by.username, "alice");
   assert.equal(await refusal(site.query("posts:search", { q: "고친" }, VISITOR)), "signed_out");
-  assert.deepEqual(await site.query("search:hashtags", { q: "태" }), []);
+  assert.deepEqual(await site.query("search:hashtags", { q: "태" }, as("m-bob")), []);
+});
+
+test("search finds replies too, each with what it answers", async () => {
+  const { site, profiles } = await community();
+  const root = await write(site, "m-alice", profiles.alice, "여행 이야기");
+  site.now += 1000;
+  const reply = await write(site, "m-bob", profiles.bob, "바다로 가요", { in_reply_to_id: root.id });
+  const found = await site.query("posts:search", { q: "바다로" }, as("m-alice"));
+  assert.deepEqual(found.data.map((p) => p.id), [reply.id]);
+  assert.equal(found.data[0].parent_summary.id, root.id);
+  assert.equal(found.data[0].parent_summary.author.username, "alice");
+  assert.equal(found.pagination.total_count, 1);
+  const [post] = (await site.query("posts:search", { q: "여행" }, as("m-bob"))).data;
+  assert.equal(post.id, root.id);
+  assert.equal(post.parent_summary, null);
+});
+
+test("hashtags are suggested to members, from posts everyone sees", async () => {
+  const { site, profiles } = await community();
+  const tags = (q, who = as("m-bob")) => site.query("search:hashtags", { q }, who);
+  const at = new Date(site.now + 3600000).toISOString();
+  await write(site, "m-owner", profiles.owner, "#비밀행사 준비", { scheduled_at: at });
+  const gone = await write(site, "m-alice", profiles.alice, "#비밀번호");
+  await site.mutate("posts:remove", { post_id: gone.id, profile_id: profiles.alice }, as("m-alice"));
+  assert.equal(await refusal(tags("비밀", VISITOR)), "signed_out");
+  assert.deepEqual(await tags("비밀"), []);
+  site.now += 3600000;
+  assert.deepEqual((await tags("비밀")).map((t) => t.tag), ["비밀행사"]);
+});
+
+test("a scheduled post is edited once it is published, not while it waits", async () => {
+  const { site, profiles } = await community();
+  const at = new Date(site.now + 3600000).toISOString();
+  const post = await write(site, "m-owner", profiles.owner, "오타", { scheduled_at: at });
+  const edit = () =>
+    site.mutate("posts:update", { post_id: post.id, profile_id: profiles.owner, content: "고침" }, as("m-owner"));
+  assert.equal(await refusal(edit()), "not_found");
+  site.now += 3600000;
+  assert.equal((await edit()).content, "고침");
+  assert.equal((await site.query("posts:history", { post_id: post.id }))[0].content, "오타");
 });
 
 test("authors delete their posts; moderators delete others' and it is logged", async () => {

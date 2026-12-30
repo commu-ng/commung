@@ -37,13 +37,24 @@ const VISIBLE = `d.deleted_at IS NULL AND NOT EXISTS (
   SELECT 1 FROM direct_message_deletions x
   WHERE x.message_id = d.id AND x.profile_id = ?)`;
 
-/** How many messages the profile has not read ({ count }). */
+/**
+ * How many messages the profile has not read ({ count }), for the menu's
+ * badge: direct messages, and group chat messages from others since the
+ * profile last read each chat.
+ */
 export async function unreadCount(ctx: QueryCtx, args: unknown) {
   const profile = await actingProfile(ctx, argsOf(args).profile_id);
   const { rows } = await ctx.sql<{ count: number }>(
-    `SELECT count(*) AS count FROM direct_messages d
-     WHERE d.receiver_id = ? AND d.read_at IS NULL AND ${VISIBLE}`,
-    [profile.id, profile.id],
+    `SELECT
+       (SELECT count(*) FROM direct_messages d
+        WHERE d.receiver_id = ? AND d.read_at IS NULL AND ${VISIBLE})
+     + (SELECT count(*) FROM group_chat_members m
+        JOIN group_chats gc ON gc.id = m.group_chat_id AND gc.deleted_at IS NULL
+        JOIN group_chat_messages x ON x.group_chat_id = m.group_chat_id
+        WHERE m.profile_id = ? AND x.deleted_at IS NULL
+          AND x.created_at > coalesce(m.last_read_at, -1)
+          AND x.sender_id != m.profile_id) AS count`,
+    [profile.id, profile.id, profile.id],
   );
   return { count: rows[0]?.count ?? 0 };
 }

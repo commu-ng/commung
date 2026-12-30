@@ -356,42 +356,8 @@ export async function byProfile(ctx: QueryCtx, args: unknown) {
     viewer,
     replyLimit: TIMELINE_REPLY_LIMIT,
   });
-  const parentIds = [
-    ...new Set(rows.flatMap((row) => row.in_reply_to_id ?? [])),
-  ];
-  const summaries = new Map<string, unknown>();
-  if (parentIds.length) {
-    const { rows: parents } = await ctx.sql<{
-      id: string;
-      content: string;
-      author_id: string;
-      name: string;
-      username: string;
-    }>`SELECT p.id, p.content, p.author_id, pr.name, pr.username
-       FROM posts p JOIN profiles pr ON pr.id = p.author_id
-       WHERE p.id IN (SELECT value FROM json_each(${jsonList(parentIds)}))
-         AND p.deleted_at IS NULL`;
-    for (const parent of parents) {
-      const trimmed = parent.content.trim();
-      summaries.set(parent.id, {
-        id: parent.id,
-        content_excerpt:
-          trimmed.length > 80 ? `${trimmed.slice(0, 80)}…` : trimmed,
-        author: {
-          id: parent.author_id,
-          name: parent.name,
-          username: parent.username,
-        },
-      });
-    }
-  }
   return page(
-    posts.map((post) => ({
-      ...post,
-      parent_summary: post.in_reply_to_id
-        ? (summaries.get(post.in_reply_to_id) ?? null)
-        : null,
-    })),
+    await withParents(ctx, posts, rows),
     rows[rows.length - 1],
     hasMore,
     (row) =>
@@ -400,12 +366,61 @@ export async function byProfile(ctx: QueryCtx, args: unknown) {
   );
 }
 
+/** A short summary of each reply's parent, by the parent's ID. */
+async function parentSummaries(ctx: QueryCtx, rows: readonly PostRow[]) {
+  const parentIds = [
+    ...new Set(rows.flatMap((row) => row.in_reply_to_id ?? [])),
+  ];
+  const summaries = new Map<string, unknown>();
+  if (!parentIds.length) return summaries;
+  const { rows: parents } = await ctx.sql<{
+    id: string;
+    content: string;
+    author_id: string;
+    name: string;
+    username: string;
+  }>`SELECT p.id, p.content, p.author_id, pr.name, pr.username
+     FROM posts p JOIN profiles pr ON pr.id = p.author_id
+     WHERE p.id IN (SELECT value FROM json_each(${jsonList(parentIds)}))
+       AND p.deleted_at IS NULL`;
+  for (const parent of parents) {
+    const trimmed = parent.content.trim();
+    summaries.set(parent.id, {
+      id: parent.id,
+      content_excerpt:
+        trimmed.length > 80 ? `${trimmed.slice(0, 80)}…` : trimmed,
+      author: {
+        id: parent.author_id,
+        name: parent.name,
+        username: parent.username,
+      },
+    });
+  }
+  return summaries;
+}
+
+/** `posts` with what each reply answers (`parent_summary`; null for a post). */
+async function withParents<T extends { in_reply_to_id: string | null }>(
+  ctx: QueryCtx,
+  posts: readonly T[],
+  rows: readonly PostRow[],
+) {
+  const summaries = await parentSummaries(ctx, rows);
+  return posts.map((post) => ({
+    ...post,
+    parent_summary: post.in_reply_to_id
+      ? (summaries.get(post.in_reply_to_id) ?? null)
+      : null,
+  }));
+}
+
 /** FTS5 phrase for `text` in the content column. */
 const phrase = (text: string) => `content : "${text.replace(/"/g, '""')}"`;
 
 /**
- * Root posts whose text holds `q` (GET /app/posts/search), newest first: two
- * characters by LIKE, three or more by the trigram index; `#tag` by hashtag.
+ * Posts and replies whose text holds `q` (GET /app/posts/search), newest
+ * first: two characters by LIKE, three or more by the trigram index; `#tag`
+ * by hashtag. Replies carry a summary of the post they answer.
  */
 export async function search(ctx: QueryCtx, args: unknown) {
   const a = argsOf(args);
@@ -432,7 +447,7 @@ export async function search(ctx: QueryCtx, args: unknown) {
     match = "p.content LIKE ? ESCAPE '\\'";
     term = `%${q.replace(/[\\%_]/g, "\\$&")}%`;
   }
-  const base = `p.depth = 0 AND ${VISIBLE} AND ${match}`;
+  const base = `${VISIBLE} AND ${match}`;
   const { rows: read } = await ctx.sql<PostRow>(
     `SELECT p.* FROM posts p WHERE ${base} ${cursor ? "AND p.id < ?" : ""}
      ORDER BY p.id DESC LIMIT ?`,
@@ -440,6 +455,16 @@ export async function search(ctx: QueryCtx, args: unknown) {
   );
   const total = await countOf(ctx, base, [ctx.now, term]);
   const { rows, hasMore } = firstOf(read, limit);
-  const { posts } = await postsWithReplies(ctx, rows, { viewer });
-  return page(posts, rows[rows.length - 1], hasMore, (last) => last.id, total);
+  // Not every reply of each: a found reply shows on its own as well.
+  const { posts } = await postsWithReplies(ctx, rows, {
+    viewer,
+    replyLimit: TIMELINE_REPLY_LIMIT,
+  });
+  return page(
+    await withParents(ctx, posts, rows),
+    rows[rows.length - 1],
+    hasMore,
+    (last) => last.id,
+    total,
+  );
 }

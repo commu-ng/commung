@@ -499,12 +499,11 @@ export async function botMentions(
   }[] = [];
   for (const row of rows) {
     const why = reasons.get(row.id) ?? new Set<string>();
-    let command: { name: string; args: string } | null = null;
-    if (why.has("command")) {
-      const parsed = parseSlashCommand(row.content);
-      if (parsed && !builtin.has(parsed.name)) command = parsed;
-      else why.delete("command");
-    }
+    // Also in a reply found by its mention: "@weather_bot /weather 서울".
+    const parsed = parseSlashCommand(row.content);
+    const command = parsed && !builtin.has(parsed.name) ? parsed : null;
+    if (command) why.add("command");
+    else why.delete("command");
     if (!why.size) continue;
     wanted.push({ row, reasons: [...why], command });
     if (wanted.length >= limit) break;

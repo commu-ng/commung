@@ -4,11 +4,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { PostCard } from "~/components/post-card";
 import { Spinner } from "~/components/ui/spinner";
 import { useAuth } from "~/hooks/useAuth";
+import { useCurrentInstance } from "~/hooks/useCurrentInstance";
 import { query } from "~/lib/naru";
 import type { Post } from "~/types/post";
 
 export default function Announcements() {
   const { currentProfile } = useAuth();
+  const { isOwner: isCommunityOwner, isModerator } = useCurrentInstance();
   const queryClient = useQueryClient();
   const currentProfileId = currentProfile?.id;
 
@@ -78,6 +80,8 @@ export default function Announcements() {
                 post={announcement}
                 currentProfileId={currentProfileId}
                 onDelete={handleAnnouncementDelete}
+                isCommunityOwner={isCommunityOwner}
+                isModerator={isModerator}
               />
             ))}
           </div>

@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { as, community, OWNER_SITE, refusal, VISITOR } from "./helpers.mjs";
-import { testSite } from "./sql-ctx.mjs";
+import { checkSql, testSite } from "./sql-ctx.mjs";
+
+test("the stand-in refuses the SQL Naru refuses", () => {
+  assert.throws(() => checkSql("WITH RECURSIVE r AS (SELECT 1) SELECT * FROM r"), /RECURSIVE/);
+  assert.throws(() => checkSql("pragma foreign_keys"), /PRAGMA/);
+  checkSql("SELECT 'recursive', \"trigger\" FROM t -- vacuum");
+});
 
 test("the owner opens the community once, and only the owner", async () => {
   const site = await testSite();
