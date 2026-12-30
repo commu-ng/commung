@@ -32,7 +32,7 @@ smoke test runs the built site there with Chromium:
 `PLAYWRIGHT_MODULE=<playwright>/index.mjs node tests/e2e.mjs`.
 
 `landing/` is commung.naru.pub, the landing page and installation guide.
-Pushes to the `naru` branch of `commu-ng/web` publish the app as the 커뮹!
+Pushes to `main` of `commu-ng/commung` publish the app as the 커뮹!
 template and deploy `landing/` to the Naru site
 `commung` from GitHub Actions.
 

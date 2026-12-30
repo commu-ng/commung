@@ -27,12 +27,12 @@ jobs:
 
   deploy:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/naru'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       # Naru's GitHub CI deploy checks this run's OIDC token against the
-      # site's GitHub Actions target (commu-ng/web, refs/heads/naru).
+      # site's GitHub Actions target (commu-ng/commung, refs/heads/main).
       id-token: write
     steps:
       - uses: actions/checkout@v7
@@ -45,7 +45,7 @@ jobs:
       - run: pnpm build
       # The community app (dist/) is the 커뮹! template's next version,
       # offered to every site that installed it: the template whose GitHub
-      # source on its post is commu-ng/web, naru, dist, posted by the Naru
+      # source on its post is commu-ng/commung, main, dist, posted by the Naru
       # account commung. Until that post exists, this step does nothing.
       - uses: naru-pub/actions/deploy@v1
         with:

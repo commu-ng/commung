@@ -121,13 +121,13 @@ Korean messages; pages show `error.message` (`errorMessage()` in
 
 ## Deploying
 
-Pushes to the `naru` branch of `commu-ng/web` deploy from GitHub Actions
+Pushes to `main` of `commu-ng/commung` deploy from GitHub Actions
 (`.github/workflows/test.yml`). After the lint, typecheck and tests pass,
 the deploy job builds `dist/` (this app) and:
 
 1. publishes it as the 커뮹! template's next version on Naru's board (the
    deploy action's `template-owner: commung`): the template whose post, by
-   the Naru account `commung`, names `commu-ng/web`, `naru` and `dist` as its
+   the Naru account `commung`, names `commu-ng/commung`, `main` and `dist` as its
    GitHub source. Until that post exists the step does nothing. Sites that
    installed the template are offered the update on naru.pub/templates, or
    take it automatically if they chose to; a version that adds migrations
@@ -135,5 +135,5 @@ the deploy job builds `dist/` (this app) and:
 2. deploys `landing/` (static: the landing page and installation guide) to
    the Naru site `commung` with `scripts/deploy-naru.mjs landing commung`,
    which signs its requests with the run's OIDC token. The site needs a
-   GitHub Actions deploy target for `commu-ng/web` and `refs/heads/naru`
+   GitHub Actions deploy target for `commu-ng/commung` and `refs/heads/main`
    (Naru's `/github` page).
