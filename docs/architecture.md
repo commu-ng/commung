@@ -106,6 +106,11 @@ Korean messages; pages show `error.message` (`errorMessage()` in
   heartbeat that writes it does not wake every live query reading profiles.
 - Badges (`badges`, `profile_badges`) are made and given by the staff
   (`/admin/badges`); each profile shows at most one by its name.
+- The community's owner can read direct messages (`/admin/messages`):
+  only those sent with `owner_notice`, which a page sends when it showed
+  the sender that the owner can read them (`owner-reads-notice.tsx`), and
+  each opening is written to `message_views` first
+  (`moderation:readMessages`). Group chats are not open to the owner.
 - `posts_search` is an fts5 trigram index the post mutations keep.
 
 ## What Naru limits

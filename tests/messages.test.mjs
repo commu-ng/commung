@@ -418,3 +418,79 @@ test("group members are added, removed by the creator, and leave", async () => {
   await site.mutate("groupChats:leave", { group_chat_id: chat.id, profile_id: profiles.alice }, alice);
   assert.equal(site.rows("SELECT deleted_at FROM group_chats WHERE id = ?", chat.id)[0].deleted_at, site.now);
 });
+
+test("the owner reads messages whose senders were told, each opening on record", async () => {
+  const { site, profiles } = await setup();
+  const owner = as("m-owner");
+  const told = { owner_notice: true };
+  const count = () => site.rows("SELECT count(*) AS n FROM message_views")[0].n;
+  const read = (args = {}, who = owner, profile_id = profiles.owner) =>
+    site.mutate(
+      "moderation:readMessages",
+      { profile_id, profile_a: profiles.alice, profile_b: profiles.bob, ...args },
+      who,
+    );
+  const pairs = async (args) =>
+    (await site.query("moderation:messagePairs", args, owner)).data.map((pair) => [
+      [pair.profile_a.username, pair.profile_b.username].sort().join(" "),
+      pair.message_count,
+    ]);
+
+  // Sent before the notice, or from a page that did not show it: not listed,
+  // and not in the conversation.
+  await dm(site, alice, profiles.alice, profiles.bob, "예전 비밀");
+  await dm(site, alice, profiles.alice, profiles.bob, "이것도", { owner_notice: "yes" });
+  assert.deepEqual(await pairs(), []);
+  assert.deepEqual((await read()).data, []);
+  assert.equal(count(), 1);
+
+  await dm(site, alice, profiles.alice, profiles.bob, "안녕", told);
+  await dm(site, bob, profiles.bob, profiles.alice, "반가워", told);
+  await dm(site, bob, profiles.bob, profiles.alice, "몰래");
+  const gone = await dm(site, alice, profiles.alice, profiles.bob, "지운 말", told);
+  await site.mutate(
+    "messages:remove",
+    { profile_id: profiles.alice, message_id: gone.id, mode: "for_all" },
+    alice,
+  );
+  await dm(site, carol, profiles.carol, profiles.alice, "따로", told);
+  assert.deepEqual(await pairs(), [["alice carol", 1], ["alice bob", 2]]);
+  assert.deepEqual(await pairs({ username: "@BOB" }), [["alice bob", 2]]);
+
+  // Newest first; the older pages of an opening are not openings of their own.
+  site.now += 2 * 60 * 60 * 1000;
+  const page = await read({ limit: 1 });
+  assert.deepEqual(page.data.map((m) => [m.sender.username, m.content]), [["bob", "반가워"]]);
+  const cursor = page.pagination.next_cursor;
+  const older = await read({ limit: 1, cursor });
+  assert.deepEqual(older.data.map((m) => m.content), ["안녕"]);
+  assert.equal(older.pagination.has_more, false);
+  assert.equal(count(), 2);
+  // But one asked for with no opening is.
+  await read({ cursor, profile_a: profiles.bob, profile_b: profiles.alice });
+  assert.equal(count(), 2);
+  site.now += 2 * 60 * 60 * 1000;
+  await read({ cursor });
+  assert.equal(count(), 3);
+
+  const [view] = await site.query("moderation:messageViews", null, owner);
+  assert.equal(view.viewer.username, "owner");
+  assert.deepEqual([view.profile_a.username, view.profile_b.username], ["alice", "bob"]);
+});
+
+test("nobody but the owner reads others' messages, a moderator either", async () => {
+  const { site, profiles } = await setup();
+  site.run("UPDATE members SET role = 'moderator' WHERE member = 'm-carol'");
+  await dm(site, alice, profiles.alice, profiles.bob, "안녕", { owner_notice: true });
+  for (const [who, profile_id] of [[carol, profiles.carol], [alice, profiles.alice]]) {
+    const args = { profile_id, profile_a: profiles.alice, profile_b: profiles.bob };
+    assert.equal(await refusal(site.mutate("moderation:readMessages", args, who)), "not_owner");
+    assert.equal(await refusal(site.query("moderation:messagePairs", null, who)), "not_owner");
+    assert.equal(await refusal(site.query("moderation:messageViews", null, who)), "not_owner");
+  }
+  assert.equal(
+    await refusal(site.query("moderation:messagePairs", null, VISITOR)),
+    "signed_out",
+  );
+  assert.deepEqual(site.rows("SELECT * FROM message_views"), []);
+});

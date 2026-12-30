@@ -2,6 +2,7 @@ import { CheckCheck, Clock, MessageCircle, Plus, Users } from "lucide-react";
 import { useCallback, useEffect, useId, useState } from "react";
 import { Link } from "react-router";
 import { LoginButton } from "~/components/LoginButton";
+import { OwnerReadsNotice } from "~/components/owner-reads-notice";
 import { ProfileAvatar } from "~/components/profile-avatar";
 import {
   Empty,
@@ -263,6 +264,8 @@ export default function Messages() {
             </div>
           ) : (
             <>
+              <OwnerReadsNotice className="mb-4" />
+
               {/* Mark All as Read Button */}
               {conversations.length > 0 &&
                 conversations.some(

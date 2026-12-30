@@ -13,6 +13,7 @@ import {
   Link as LinkIcon,
   LogIn,
   type LucideIcon,
+  MessagesSquare,
   Settings,
   ShieldCheck,
   ShoppingBag,
@@ -113,6 +114,13 @@ const SECTIONS: {
     icon: Award,
     title: "뱃지",
     description: "뱃지를 만들어 프로필에 줍니다",
+  },
+  {
+    to: "/admin/messages",
+    icon: MessagesSquare,
+    title: "메시지 열람",
+    description: "멤버들의 1:1 메시지를 읽고, 열람 기록을 봅니다",
+    ownerOnly: true,
   },
   {
     to: "/admin/commands",

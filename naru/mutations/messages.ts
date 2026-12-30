@@ -36,6 +36,9 @@ interface DirectMessageRow {
 /**
  * Sends `content` and `image_ids` (the caller's registered uploads) from
  * `profile_id` to `receiver_id`, and notifies the receiver's members.
+ * `owner_notice: true` says that the page showed the sender that the
+ * community's owner can read it; without it, the owner cannot
+ * (moderation:readMessages).
  */
 export async function send(ctx: MutationCtx, args: unknown) {
   const a = argsOf(args);
@@ -63,8 +66,8 @@ export async function send(ctx: MutationCtx, args: unknown) {
 
   const messageId = uuidv7(ctx.now);
   await ctx.sql`
-    INSERT INTO direct_messages (id, content, sender_id, receiver_id, created_by, created_at, updated_at)
-    VALUES (${messageId}, ${content}, ${sender.id}, ${receiverId}, ${sender.membership.member}, ${ctx.now}, ${ctx.now})`;
+    INSERT INTO direct_messages (id, content, sender_id, receiver_id, created_by, owner_notice, created_at, updated_at)
+    VALUES (${messageId}, ${content}, ${sender.id}, ${receiverId}, ${sender.membership.member}, ${a.owner_notice === true}, ${ctx.now}, ${ctx.now})`;
   await attachImages(ctx, "direct_message_images", messageId, images);
 
   const senderMembers = new Set(await membersOfProfiles(ctx, [sender.id]));

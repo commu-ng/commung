@@ -16,6 +16,7 @@ import {
   pastedImages,
   uploadImage,
 } from "~/lib/upload-image";
+import { OwnerReadsNotice } from "~/components/owner-reads-notice";
 import { LoginButton } from "~/components/LoginButton";
 import { MessageBubble } from "~/components/MessageBubble";
 import { ProfileAvatar } from "~/components/profile-avatar";
@@ -253,6 +254,8 @@ export default function MessageConversation() {
         image_ids: images
           .map((img) => img.uploadedId)
           .filter((id): id is string => id !== undefined),
+        // OwnerReadsNotice is shown under the text
+        owner_notice: true,
       });
       setNewMessage("");
       setImages([]);
@@ -619,6 +622,7 @@ export default function MessageConversation() {
                 <Send className="h-4 w-4" />
               </button>
             </div>
+            <OwnerReadsNotice className="mt-3" />
           </div>
           {/* Hidden file input */}
           <input

@@ -2,6 +2,7 @@ import { Send } from "lucide-react";
 import { useId, useState } from "react";
 import { useNavigate } from "react-router";
 import { toast } from "sonner";
+import { OwnerReadsNotice } from "~/components/owner-reads-notice";
 import { PostPreview } from "~/components/PostPreview";
 import { errorMessage, mutate } from "~/lib/naru";
 import { Button } from "./ui/button";
@@ -58,6 +59,8 @@ export function DirectMessageModal({
         receiver_id: receiverId,
         content: messageContent,
         image_ids: [],
+        // OwnerReadsNotice is shown under the text
+        owner_notice: true,
       });
       toast.success("메시지가 전송되었습니다");
       onClose();
@@ -108,6 +111,7 @@ export function DirectMessageModal({
               disabled={isSending}
               required
             />
+            <OwnerReadsNotice className="mt-2" />
           </div>
         </div>
 

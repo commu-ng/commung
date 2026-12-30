@@ -17,6 +17,7 @@ import {
   ApplicationFormFields,
 } from "~/components/admin/application-form";
 import { Markdown, PageHeader, StatusBadge } from "~/components/admin/ui";
+import { OwnerReadsNotice } from "~/components/owner-reads-notice";
 import { LoadingState } from "~/components/shared/LoadingState";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -159,6 +160,7 @@ export default function Apply() {
             onChange={setValues}
             disabled={applyMutation.isPending}
           />
+          <OwnerReadsNotice />
           <Button
             type="submit"
             className="w-full"

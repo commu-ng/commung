@@ -1,12 +1,15 @@
-// The moderation log, newest first, for the owner and moderators.
-import { requireStaff } from "../modules/access.js";
+// The moderation log, newest first, for the owner and moderators; and for
+// the owner alone, whose direct messages can be read, and who read them.
+import { requireOwner, requireStaff } from "../modules/access.js";
 import {
   argsOf,
   iso,
   limitOf,
   offsetOf,
   type QueryCtx,
+  type SqlValue,
 } from "../modules/core.js";
+import { briefsById } from "../modules/messages.js";
 import { profilesById } from "../modules/profiles.js";
 
 interface LogRow {
@@ -41,6 +44,82 @@ export async function log(ctx: QueryCtx, args: unknown) {
       ? (profiles.get(row.target_profile_id) ?? null)
       : null,
     target_post_id: row.target_post_id,
+    created_at: iso(row.created_at),
+  }));
+}
+
+/**
+ * The pairs of profiles with direct messages that the owner can read
+ * (moderation:readMessages says which), latest first: who, how many, and
+ * when the last was sent, not what they say. `limit` (30) from `offset`;
+ * `username` keeps to one profile's.
+ */
+export async function messagePairs(ctx: QueryCtx, args: unknown) {
+  await requireOwner(ctx);
+  const a = argsOf(args);
+  const limit = limitOf(a.limit, 30, 100);
+  const username =
+    typeof a.username === "string" ? a.username.trim().replace(/^@/, "") : "";
+  const of = "SELECT id FROM profiles WHERE lower(username) = lower(?)";
+  const values: SqlValue[] = username ? [username, username] : [];
+  const { rows } = await ctx.sql<{
+    profile_a: string;
+    profile_b: string;
+    message_count: number;
+    last_message_at: number;
+  }>(
+    `SELECT min(sender_id, receiver_id) AS profile_a,
+       max(sender_id, receiver_id) AS profile_b,
+       count(*) AS message_count, max(created_at) AS last_message_at
+     FROM direct_messages
+     WHERE deleted_at IS NULL AND owner_notice = 1
+       ${username ? `AND (sender_id IN (${of}) OR receiver_id IN (${of}))` : ""}
+     GROUP BY 1, 2 ORDER BY last_message_at DESC LIMIT ? OFFSET ?`,
+    [...values, limit + 1, offsetOf(a.offset)],
+  );
+  const pairs = rows.slice(0, limit);
+  const profiles = await briefsById(
+    ctx,
+    pairs.flatMap((row) => [row.profile_a, row.profile_b]),
+  );
+  return {
+    data: pairs.map((row) => ({
+      profile_a: profiles.get(row.profile_a) ?? null,
+      profile_b: profiles.get(row.profile_b) ?? null,
+      message_count: row.message_count,
+      last_message_at: iso(row.last_message_at),
+    })),
+    has_more: rows.length > limit,
+  };
+}
+
+/** Whose direct messages were opened, by whom and when, newest first. */
+export async function messageViews(ctx: QueryCtx, args: unknown) {
+  await requireOwner(ctx);
+  const a = argsOf(args);
+  const { rows } = await ctx.sql<{
+    id: string;
+    viewer_profile_id: string;
+    profile_a: string;
+    profile_b: string;
+    created_at: number;
+  }>`
+    SELECT id, viewer_profile_id, profile_a, profile_b, created_at
+    FROM message_views ORDER BY created_at DESC, rowid DESC
+    LIMIT ${limitOf(a.limit, 50, 100)} OFFSET ${offsetOf(a.offset)}`;
+  const profiles = await briefsById(
+    ctx,
+    rows.flatMap((row) => [
+      row.viewer_profile_id,
+      row.profile_a,
+      row.profile_b,
+    ]),
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    viewer: profiles.get(row.viewer_profile_id) ?? null,
+    profile_a: profiles.get(row.profile_a) ?? null,
+    profile_b: profiles.get(row.profile_b) ?? null,
     created_at: iso(row.created_at),
   }));
 }
