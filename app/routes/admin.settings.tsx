@@ -77,7 +77,7 @@ export default function CommunitySettingsPage() {
             <Link to="/settings/community">
               <Button variant="outline" size="sm">
                 <Palette className="h-4 w-4" />
-                테마 색상
+                꾸미기
               </Button>
             </Link>
           }

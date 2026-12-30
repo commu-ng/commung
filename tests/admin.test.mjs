@@ -371,6 +371,11 @@ test("0009 keeps a community's settings, and checks a colour without GLOB", asyn
     owner_files: 0,
     gate_html: null,
     gate_image_id: null,
+    site_title: null,
+    icon_image_id: null,
+    background_image_id: null,
+    background_effect: null,
+    reactions: null,
   });
   // The same colours as 0001's pattern, without one (Naru's SQLite refuses
   // a GLOB pattern that long).
@@ -413,4 +418,97 @@ test("the front gate: the owner's HTML and picture, for visitors who are not mem
   const cleared = await site.query("me:instance", null, VISITOR);
   assert.equal(cleared.gate_html, null);
   assert.equal(cleared.gate_image_url, null);
+});
+
+test("the site's name, icon, background and reactions: the app's own until the owner sets them", async () => {
+  const { site } = await community();
+  const unset = {
+    site_title: null,
+    icon_image_url: null,
+    background_image_url: null,
+    background_effect: null,
+    reactions: null,
+  };
+  const shown = async () => {
+    const instance = await site.query("me:instance", null, VISITOR);
+    return Object.fromEntries(Object.keys(unset).map((key) => [key, instance[key]]));
+  };
+  assert.deepEqual(await shown(), unset);
+  assert.deepEqual(await site.route("/"), { file: "index.html" });
+
+  site.upload({ member: "m-owner", name: "icon.png", type: "image/png" });
+  const [{ id: uploadId }] = site.rows("SELECT id FROM _naru_uploads");
+  const image = await site.mutate("images:register", { upload_id: uploadId, width: 64, height: 64 }, as("m-owner"));
+
+  const set = (args, who = "m-owner") => site.mutate("community:setAppearance", args, as(who));
+  assert.equal(await refusal(set({ site_title: "이름" }, "m-alice")), "not_owner");
+  for (const bad of [
+    { site_title: "가".repeat(61) },
+    { icon_image_id: "nope" },
+    { background_image_id: "nope" },
+    { background_effect: "fire" },
+    { reactions: "❤️" },
+    { reactions: ["좋아"] },
+    { reactions: ["❤️ "] },
+    { reactions: ["7"] },
+    { reactions: [1] },
+    { reactions: Array.from({ length: 25 }, (_, i) => String.fromCodePoint(0x1f600 + i)) },
+  ])
+    assert.ok(await refusal(set(bad)), JSON.stringify(bad));
+  assert.deepEqual(await shown(), unset);
+
+  // Pictographs with their variants, joined ones, flags and keycaps.
+  const reactions = ["❤️", "👍🏽", "❤️‍🔥", "🇰🇷", "1️⃣"];
+  const all = {
+    site_title: '별 & "숲" <b>',
+    icon_image_url: image.url,
+    background_image_url: image.url,
+    background_effect: "petals",
+    reactions,
+  };
+  assert.deepEqual(
+    await set({
+      site_title: all.site_title,
+      icon_image_id: image.id,
+      background_image_id: image.id,
+      background_effect: "petals",
+      reactions: [...reactions, "❤️"],
+    }),
+    all,
+  );
+  assert.deepEqual(await shown(), all);
+
+  // In each page's head, where link previews and home screens read them.
+  const { head } = await site.route("/@someone");
+  assert.match(head, /<meta property="og:title" content="별 &#38; &#34;숲&#34; &#60;b&#62;" \/>/);
+  assert.match(head, /<meta name="application-name" id="site-name" /);
+  assert.ok(head.includes(`<link rel="icon" id="site-icon" href="${image.url}" />`));
+  assert.ok(!head.includes("<b>"));
+
+  // Other settings leave them, and a field left out keeps its value.
+  await site.mutate("community:update", { name: "새 이름" }, as("m-owner"));
+  await site.mutate("community:setLook", { custom_css: "" }, as("m-owner"));
+  await set({ background_effect: null });
+  assert.deepEqual(await shown(), { ...all, background_effect: null });
+  // Null, or nothing chosen, goes back to the app's own.
+  await set({ site_title: " ", icon_image_id: null, background_image_id: null, reactions: [] });
+  assert.deepEqual(await shown(), unset);
+  assert.deepEqual(await site.route("/"), { file: "index.html" });
+});
+
+test("a reaction already given stays when the owner stops offering it", async () => {
+  const { site, profiles } = await community();
+  const post = await site.mutate(
+    "posts:create",
+    { profile_id: profiles.alice, content: "글" },
+    as("m-alice"),
+  );
+  await site.mutate("posts:react", { post_id: post.id, profile_id: profiles.bob, emoji: "🎉" }, as("m-bob"));
+  await site.mutate("community:setAppearance", { reactions: ["🌲"] }, as("m-owner"));
+  const { reactions } = await site.query(
+    "posts:get",
+    { post_id: post.id, profile_id: profiles.alice },
+    as("m-alice"),
+  );
+  assert.deepEqual(reactions.map((r) => r.emoji), ["🎉"]);
 });

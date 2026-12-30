@@ -3,13 +3,19 @@
 // PATCH /me/instance/theme). All the community owner's.
 import { requireOwner } from "../modules/access.js";
 import {
+  imageIdOf,
   type LinkRow,
   linkJson,
   settingsValuesOf,
   themeColorOf,
   writeSettings,
 } from "../modules/admin.js";
-import { settingsJson, settingsOf } from "../modules/community.js";
+import { effectOf, reactionsOf } from "../modules/appearance.js";
+import {
+  appearanceJson,
+  settingsJson,
+  settingsOf,
+} from "../modules/community.js";
 import {
   argsOf,
   type Ctx,
@@ -17,6 +23,7 @@ import {
   invalid,
   type MutationCtx,
   notFound,
+  optionalText,
   uuidv7,
 } from "../modules/core.js";
 
@@ -79,6 +86,42 @@ export async function setLook(ctx: MutationCtx, args: unknown) {
     UPDATE settings SET custom_css = ${css}, owner_files = ${files},
       updated_at = ${ctx.now} WHERE id = 1`;
   return { custom_css: css, owner_files: files === 1 };
+}
+
+/**
+ * Sets how the site looks beyond its colours: its name in the browser's tab
+ * (`site_title`), its icon and the picture behind its pages (images
+ * registered with images:register), what falls over that picture, and the
+ * emoji the reaction pickers offer. Null clears one, back to the app's own;
+ * fields left out keep their values. Reactions already given stay whatever
+ * the pickers offer.
+ */
+export async function setAppearance(ctx: MutationCtx, args: unknown) {
+  await requireOwner(ctx);
+  const current = await currentSettings(ctx);
+  const a = argsOf(args);
+  const has = (key: string) => Object.hasOwn(a, key) && a[key] !== undefined;
+  const title = has("site_title")
+    ? optionalText(ctx, a.site_title, "사이트 이름", { max: 60 })
+    : current.site_title;
+  const icon = has("icon_image_id")
+    ? await imageIdOf(ctx, a.icon_image_id, "사이트 아이콘")
+    : current.icon_image_id;
+  const background = has("background_image_id")
+    ? await imageIdOf(ctx, a.background_image_id, "배경 그림")
+    : current.background_image_id;
+  const effect = has("background_effect")
+    ? effectOf(ctx, a.background_effect)
+    : current.background_effect;
+  const reactions = has("reactions")
+    ? reactionsOf(ctx, a.reactions)
+    : current.reactions;
+  await ctx.sql`
+    UPDATE settings SET site_title = ${title}, icon_image_id = ${icon},
+      background_image_id = ${background}, background_effect = ${effect},
+      reactions = ${reactions}, updated_at = ${ctx.now}
+    WHERE id = 1`;
+  return appearanceJson(await settingsOf(ctx));
 }
 
 const URL_PATTERN = /^https?:\/\/[^\s]+$/i;

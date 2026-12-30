@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { SiteEffect } from "~/components/site-backdrop";
 import { query } from "~/lib/naru";
 import type { Profile } from "~/types/profile";
 
@@ -13,6 +14,11 @@ export interface SessionInstance {
   owner_files: boolean;
   gate_html: string | null;
   gate_image_url: string | null;
+  site_title: string | null;
+  icon_image_url: string | null;
+  background_image_url: string | null;
+  background_effect: SiteEffect | null;
+  reactions: string[] | null;
   is_set_up: boolean;
   role: "owner" | "moderator" | "member" | null;
   starts_at: string | null;

@@ -1,5 +1,6 @@
 import { Smile } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useReactionChoices } from "~/lib/reactions";
 
 interface Reaction {
   emoji: string;
@@ -19,16 +20,6 @@ interface PostCardReactionsProps {
   isReply?: boolean;
 }
 
-const AVAILABLE_REACTIONS = [
-  { emoji: "❤️", label: "좋아요" },
-  { emoji: "🎉", label: "축하" },
-  { emoji: "😂", label: "웃김" },
-  { emoji: "😲", label: "놀람" },
-  { emoji: "🤔", label: "생각" },
-  { emoji: "😢", label: "슬픔" },
-  { emoji: "👀", label: "주목" },
-];
-
 export function PostCardReactions({
   reactions,
   currentProfileId,
@@ -38,6 +29,7 @@ export function PostCardReactions({
   isReply = false,
 }: PostCardReactionsProps) {
   const [openReactionSelector, setOpenReactionSelector] = useState(false);
+  const choices = useReactionChoices();
 
   // Close reaction selector when clicking outside
   useEffect(() => {
@@ -96,7 +88,7 @@ export function PostCardReactions({
 
           {openReactionSelector && (
             <div className="reaction-selector basis-full bg-popover border border-border/80 rounded-2xl shadow-marsh-lg p-2 flex flex-wrap gap-1">
-              {AVAILABLE_REACTIONS.map(({ emoji, label }) => (
+              {choices.map(({ emoji, label }) => (
                 <button
                   type="button"
                   key={emoji}

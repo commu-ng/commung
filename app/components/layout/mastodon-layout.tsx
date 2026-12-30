@@ -27,7 +27,7 @@ export function MastodonLayout({
   const showAuthenticatedLayout = isAuthenticated && !isLoading;
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="app-shell min-h-screen bg-background">
       {/* Mobile Header */}
       {showAuthenticatedLayout && (
         <header
@@ -54,7 +54,7 @@ export function MastodonLayout({
       >
         {/* Sidebar: hidden on mobile, sticky on tablet+ */}
         {showAuthenticatedLayout && (
-          <div className="hidden md:block sticky top-0 h-screen overflow-y-auto">
+          <div className="app-sidebar hidden md:block sticky top-0 h-screen overflow-y-auto">
             {/* Tablet: collapsed sidebar */}
             <div className="lg:hidden">
               <SidebarNav
@@ -79,8 +79,8 @@ export function MastodonLayout({
         <main
           className={
             showAuthenticatedLayout
-              ? "min-w-0 min-h-screen md:border-x md:border-border/70 md:bg-card/40 md:backdrop-blur-sm pb-24 md:pb-0"
-              : "min-h-screen"
+              ? "app-main min-w-0 min-h-screen md:border-x md:border-border/70 md:bg-card/40 md:backdrop-blur-sm pb-24 md:pb-0"
+              : "app-main app-main-plain min-h-screen"
           }
         >
           {children}

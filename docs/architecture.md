@@ -57,7 +57,12 @@ naru-dev: `pnpm naru-dev dist --site commung`.
   The page keeps them as the settings change and loads `/_owner/script.js`
   once it is up (`app/components/community-theme-injector.tsx`). Naru keeps
   `_owner/` out of every template and update, and `community:setLook` and
-  the community settings page set both.
+  the community settings page set both. `community:setAppearance` sets the
+  rest, each unset until the owner chooses: the site's name in the tab
+  (`site_title`) and its icon, also in the head for link previews and home
+  screens (`site-identity.tsx`); a picture behind the pages and snow, petals
+  or rain over it (`site-backdrop.tsx`); and the emoji the reaction pickers
+  offer (`app/lib/reactions.ts`), which reactions already given outlast.
 - The front gate is what a visitor who is not a member yet sees on the
   home, above the sign-in or apply button (`components/front-gate.tsx`):
   `settings.gate_image_id`, a registered image as the banner is, and

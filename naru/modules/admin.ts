@@ -157,7 +157,7 @@ export async function settingsValuesOf(
 }
 
 /** A registered image's ID (images:register), or null to remove it. */
-async function imageIdOf(
+export async function imageIdOf(
   ctx: Ctx,
   value: unknown,
   field: string,

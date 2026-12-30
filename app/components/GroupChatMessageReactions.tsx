@@ -7,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
+import { useReactionChoices } from "~/lib/reactions";
 
 interface Reaction {
   emoji: string;
@@ -31,16 +32,6 @@ interface GroupChatMessageReactionsProps {
   isFromMe?: boolean;
 }
 
-const AVAILABLE_REACTIONS = [
-  { emoji: "❤️", label: "좋아요" },
-  { emoji: "🎉", label: "축하" },
-  { emoji: "😂", label: "웃김" },
-  { emoji: "😲", label: "놀람" },
-  { emoji: "🤔", label: "생각" },
-  { emoji: "😢", label: "슬픔" },
-  { emoji: "👀", label: "주목" },
-];
-
 export function GroupChatMessageReactions({
   reactions,
   currentProfileId,
@@ -53,6 +44,7 @@ export function GroupChatMessageReactions({
   isFromMe = false,
 }: GroupChatMessageReactionsProps) {
   const [openReactionSelector, setOpenReactionSelector] = useState(false);
+  const choices = useReactionChoices();
 
   // Close reaction selector when clicking outside
   useEffect(() => {
@@ -124,11 +116,11 @@ export function GroupChatMessageReactions({
 
           {openReactionSelector && (
             <div
-              className={`absolute bottom-full mb-2 bg-popover border border-border rounded-lg shadow-marsh-lg p-2 flex gap-1 z-10 ${
+              className={`absolute bottom-full mb-2 bg-popover border border-border rounded-lg shadow-marsh-lg p-2 flex flex-wrap gap-1 w-max max-w-[18.5rem] max-h-44 overflow-y-auto z-10 ${
                 isFromMe ? "right-0" : "left-0"
               }`}
             >
-              {AVAILABLE_REACTIONS.map(({ emoji, label }) => (
+              {choices.map(({ emoji, label }) => (
                 <button
                   type="button"
                   key={emoji}

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import type { SiteEffect } from "~/components/site-backdrop";
 import { useSession } from "~/hooks/useSession";
 import { query } from "~/lib/naru";
 
@@ -13,6 +14,11 @@ interface PublicInstance {
   owner_files: boolean;
   gate_html: string | null;
   gate_image_url: string | null;
+  site_title: string | null;
+  icon_image_url: string | null;
+  background_image_url: string | null;
+  background_effect: SiteEffect | null;
+  reactions: string[] | null;
   is_set_up: boolean;
 }
 
@@ -49,6 +55,13 @@ export function useCurrentInstance() {
     // The front gate (components/front-gate.tsx).
     gateHtml: instance?.gate_html ?? null,
     gateImageUrl: instance?.gate_image_url ?? null,
+    // The owner's name, icon, background and reactions for the site, null
+    // where they left the app's own (community:setAppearance).
+    siteTitle: instance?.site_title ?? null,
+    iconImageUrl: instance?.icon_image_url ?? null,
+    backgroundImageUrl: instance?.background_image_url ?? null,
+    backgroundEffect: instance?.background_effect ?? null,
+    reactions: instance?.reactions ?? null,
     isLoading: session.isLoading || publicInstance.isLoading,
     refetch: session.refetch,
   };

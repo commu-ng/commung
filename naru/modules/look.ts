@@ -2,7 +2,9 @@
 // would apply it once its scripts load (app/components/
 // community-theme-injector.tsx), so the first paint is already the
 // community's: the theme colour's CSS, the site's /_owner/style.css when the
-// owner turned it on, and 사용자 CSS, last. The <style> and <link> elements
+// owner turned it on, and 사용자 CSS, last. Before them, the site's own name
+// and icon (community:setAppearance), which the page puts in the tab and
+// link previews and home screens read here. The <style> and <link> elements
 // carry the ids the page reuses. Nothing in the CSS can end its element: a
 // `</` in it is written `<\/`, which CSS reads as the same two characters.
 import { settingsOf } from "./community.js";
@@ -17,8 +19,19 @@ export const OWNER_SCRIPT = "/_owner/script.js";
 export async function lookHead(ctx: Ctx): Promise<string> {
   const settings = await settingsOf(ctx);
   const css = (text: string) => text.replace(/<\//g, "<\\/");
+  const attribute = (text: string) =>
+    text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
   const theme = buildThemeCss(settings?.theme_key_color);
+  const title = settings?.site_title && attribute(settings.site_title);
+  const icon = settings?.icon_image_url && attribute(settings.icon_image_url);
   return [
+    title &&
+      `<meta name="application-name" id="site-name" content="${title}" />`,
+    title && `<meta name="apple-mobile-web-app-title" content="${title}" />`,
+    title && `<meta property="og:title" content="${title}" />`,
+    icon && `<link rel="icon" id="site-icon" href="${icon}" />`,
+    icon &&
+      `<link rel="apple-touch-icon" id="site-touch-icon" href="${icon}" />`,
     theme && `<style id="community-theme">${css(theme)}</style>`,
     settings?.owner_files === 1 &&
       `<link rel="stylesheet" id="owner-file" href="${OWNER_STYLE}" />`,

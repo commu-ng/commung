@@ -7,6 +7,7 @@ import {
   Users,
 } from "lucide-react";
 import { Link } from "react-router";
+import { SiteEffectSwitch } from "~/components/site-effect-switch";
 import { Spinner } from "~/components/ui/spinner";
 import { useAuth } from "~/hooks/useAuth";
 import { useCurrentInstance } from "~/hooks/useCurrentInstance";
@@ -66,8 +67,8 @@ export default function Settings() {
       requiresModeratorOrOwner: true,
     },
     {
-      title: "커뮤 테마 색상",
-      description: "커뮤 기본 색상을 선택하여 전체 팔레트를 생성",
+      title: "커뮤 꾸미기",
+      description: "테마 색상, 사이트 이름과 아이콘, 배경, 반응 이모지, CSS",
       icon: Palette,
       href: "/settings/community",
       requiresOwner: true,
@@ -133,6 +134,8 @@ export default function Settings() {
               </Link>
             ))}
           </div>
+
+          <SiteEffectSwitch />
         </div>
       </main>
     </div>

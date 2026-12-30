@@ -331,3 +331,83 @@ button:active,
 ::highlight(search-match) {
   background-color: color-mix(in oklch, var(--primary) 30%, transparent);
 }
+
+/* The owner's picture behind the pages and what falls over it
+   (site-backdrop.tsx). The pages let it through at the sides, and faintly
+   under the wash that keeps their text easy to read. */
+.site-picture,
+.site-effect {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+.site-picture {
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+html.site-backdrop .app-shell,
+html.site-backdrop .app-shell .min-h-screen.bg-background {
+  background-color: transparent;
+}
+html.site-backdrop .app-main,
+html.site-backdrop .app-sidebar {
+  background-color: color-mix(in oklch, var(--background) 88%, transparent);
+}
+/* Visitors' pages have no menu beside them: a column, with the picture
+   around it. */
+html.site-backdrop .app-main-plain {
+  max-width: 48rem;
+  margin-inline: auto;
+}
+
+.site-effect span {
+  position: absolute;
+  top: -24px;
+  background: var(--piece);
+  animation: site-effect-fall linear infinite;
+  will-change: transform;
+}
+.site-effect[data-effect="snow"] {
+  --piece: oklch(0.8 0.06 240);
+}
+.site-effect[data-effect="petals"] {
+  --piece: oklch(0.84 0.09 5);
+}
+.site-effect[data-effect="rain"] {
+  --piece: oklch(0.72 0.05 240 / 0.6);
+}
+.dark .site-effect[data-effect="snow"] {
+  --piece: oklch(0.98 0.01 240);
+}
+.site-effect[data-effect="snow"] span {
+  border-radius: 50%;
+}
+.site-effect[data-effect="petals"] span {
+  border-radius: 80% 0 80% 20%;
+  --turn: 540deg;
+}
+@keyframes site-effect-fall {
+  to {
+    transform: translate3d(var(--drift), calc(100vh + 48px), 0)
+      rotate(var(--turn, 0deg));
+  }
+}
+/* The page fills a narrow screen, so it falls in front there: fewer and
+   fainter, under the menus. */
+@media (max-width: 1023px) {
+  .site-effect {
+    z-index: 30;
+    opacity: 0.45;
+  }
+  .site-effect span:nth-child(2n) {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-effect {
+    display: none;
+  }
+}

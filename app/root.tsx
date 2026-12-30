@@ -13,8 +13,11 @@ import {
   CommunityOwnerLook,
   CommunityThemeInjector,
 } from "~/components/community-theme-injector";
+import { SiteBackdrop } from "~/components/site-backdrop";
+import { SiteIdentity } from "~/components/site-identity";
 import { Toaster } from "~/components/ui/sonner";
 import { UpdateNotifier } from "~/components/update-notifier";
+import { APP_TITLE } from "~/lib/site-title";
 import { CurrentProfileProvider } from "~/providers/CurrentProfileProvider";
 import type { Route } from "./+types/root";
 import "./app.css";
@@ -34,7 +37,7 @@ const queryClient = new QueryClient({
 
 export function meta() {
   return [
-    { title: "커뮹!" },
+    { title: APP_TITLE },
     { name: "description", content: "커뮹! 커뮤 플랫폼" },
   ];
 }
@@ -78,6 +81,8 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <CommunityThemeInjector />
       <CommunityOwnerLook />
+      <SiteIdentity />
+      <SiteBackdrop />
       <UpdateNotifier />
       <CurrentProfileProvider>
         <AppLayout>

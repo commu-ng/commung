@@ -22,6 +22,13 @@ export interface Settings {
   gate_html: string | null;
   gate_image_id: string | null;
   gate_image_url: string | null;
+  site_title: string | null;
+  icon_image_id: string | null;
+  icon_image_url: string | null;
+  background_image_id: string | null;
+  background_image_url: string | null;
+  background_effect: string | null;
+  reactions: string | null;
   created_at: number;
   updated_at: number;
   [key: string]: SqlValue;
@@ -30,16 +37,32 @@ export interface Settings {
 /** The settings, or null before the owner has set the community up. */
 export async function settingsOf(ctx: Ctx): Promise<Settings | null> {
   const { rows } = await ctx.sql<Settings>`
-    SELECT s.*, i.url AS banner_image_url, g.url AS gate_image_url
+    SELECT s.*, i.url AS banner_image_url, g.url AS gate_image_url,
+      ic.url AS icon_image_url, bg.url AS background_image_url
     FROM settings s
     LEFT JOIN images i ON i.id = s.banner_image_id
     LEFT JOIN images g ON g.id = s.gate_image_id
+    LEFT JOIN images ic ON ic.id = s.icon_image_id
+    LEFT JOIN images bg ON bg.id = s.background_image_id
     WHERE s.id = 1`;
   return rows[0] ?? null;
 }
 
 /** The site's own name, standing in for commung's slug. */
 export const slugOf = (ctx: Ctx) => ctx.ownerName;
+
+/** What community:setAppearance sets, all null until the owner chooses. */
+export function appearanceJson(settings: Settings | null) {
+  return {
+    site_title: settings?.site_title ?? null,
+    icon_image_url: settings?.icon_image_url ?? null,
+    background_image_url: settings?.background_image_url ?? null,
+    background_effect: settings?.background_effect ?? null,
+    reactions: settings?.reactions
+      ? (JSON.parse(settings.reactions) as string[])
+      : null,
+  };
+}
 
 /** What commung's /instance answered, for anyone. */
 export function publicInstance(ctx: Ctx, settings: Settings | null) {
@@ -58,6 +81,7 @@ export function publicInstance(ctx: Ctx, settings: Settings | null) {
     // owner's HTML, which the page sanitizes, and its picture.
     gate_html: settings?.gate_html ?? null,
     gate_image_url: settings?.gate_image_url ?? null,
+    ...appearanceJson(settings),
     is_set_up: settings !== null,
   };
 }
