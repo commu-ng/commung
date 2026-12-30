@@ -636,12 +636,13 @@ interface AdjustmentParams {
  * a bot's (the owner's bots or the one that answers slash commands).
  */
 async function memberProfiles(ctx: Ctx) {
-  const { rows } = await ctx.sql<{ id: string }>`
-    SELECT p.id FROM profiles p
+  // One row however many there are: a statement returns 1,000 at most.
+  const { rows } = await ctx.sql<{ ids: string }>`
+    SELECT json_group_array(p.id) AS ids FROM profiles p
     WHERE p.activated_at IS NOT NULL AND p.deleted_at IS NULL
       AND p.id NOT IN (SELECT profile_id FROM bots)
       AND p.id IS NOT (SELECT command_bot_profile_id FROM settings WHERE id = 1)`;
-  return rows.map((row) => row.id);
+  return JSON.parse(rows[0]?.ids ?? "[]") as string[];
 }
 
 /** `profileIds`, or a refusal when one is not a live profile. */
@@ -717,11 +718,12 @@ export async function grantMany(
     ? await liveProfiles(ctx, p.profileIds)
     : await memberProfiles(ctx);
   if (item.isUnique) {
-    const { rows } = await ctx.sql<{ profile_id: string }>`
-      SELECT profile_id FROM shop_inventory
-      WHERE item_id = ${what.itemId} AND qty > 0`;
-    const owners = new Set(rows.map((row) => row.profile_id));
-    to = to.filter((id) => !owners.has(id));
+    const { rows } = await ctx.sql<{ ids: string }>`
+      SELECT json_group_array(value) AS ids FROM json_each(${list(to)})
+      WHERE value NOT IN (
+        SELECT profile_id FROM shop_inventory
+        WHERE item_id = ${what.itemId} AND qty > 0)`;
+    to = JSON.parse(rows[0]?.ids ?? "[]") as string[];
   }
   if (!to.length) return 0;
   await ctx.sql`
