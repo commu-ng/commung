@@ -1,1 +1,0 @@
-ALTER TABLE "community" ADD COLUMN "show_all_replies" boolean DEFAULT false NOT NULL;

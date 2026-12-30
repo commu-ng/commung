@@ -11,9 +11,9 @@
       "**/*.tsx",
       "**/*.json",
       "**/*.css",
-      "!api/src/drizzle/meta/**/*",
-      "!app/app/components/ui/**/*",
-      "!console/app/components/ui/**/*"
+      "!app/components/ui/**/*",
+      "!dist/**/*",
+      "!build/**/*"
     ],
     "ignoreUnknown": false
   },
