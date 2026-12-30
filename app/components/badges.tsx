@@ -57,6 +57,38 @@ export function FeaturedBadge({
   return badge ? <BadgePill badge={badge} className={className} /> : null;
 }
 
+/** One of the badges on a profile's page; a button with `onPress`. */
+function ProfileBadge({
+  badge,
+  onPress,
+  disabled,
+}: {
+  badge: Badge & { featured: boolean };
+  onPress?: () => void;
+  disabled: boolean;
+}) {
+  const pill = (
+    <BadgePill
+      badge={badge}
+      className={
+        badge.featured ? "bg-white text-slate-800" : "bg-white/20 text-white"
+      }
+    />
+  );
+  if (!onPress) return pill;
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      aria-pressed={badge.featured}
+      onClick={onPress}
+      className="max-w-full rounded-full transition-opacity hover:opacity-80"
+    >
+      {pill}
+    </button>
+  );
+}
+
 /**
  * The badges on a profile's page, over its coloured header. `own`: pressing
  * one shows it by the name, and pressing that one again shows none.
@@ -89,34 +121,18 @@ export function ProfileBadges({
   return (
     <div className="mt-3">
       <div className="flex flex-wrap gap-1.5">
-        {badges.map((badge) => {
-          const pill = (
-            <BadgePill
-              badge={badge}
-              className={
-                badge.featured
-                  ? "bg-white text-slate-800"
-                  : "bg-white/20 text-white"
-              }
-            />
-          );
-          return own ? (
-            <button
-              key={badge.id}
-              type="button"
-              disabled={feature.isPending}
-              aria-pressed={badge.featured}
-              onClick={() => feature.mutate(badge.featured ? null : badge.id)}
-              className="max-w-full rounded-full transition-opacity hover:opacity-80"
-            >
-              {pill}
-            </button>
-          ) : (
-            <span key={badge.id} className="max-w-full">
-              {pill}
-            </span>
-          );
-        })}
+        {badges.map((badge) => (
+          <ProfileBadge
+            key={badge.id}
+            badge={badge}
+            onPress={
+              own
+                ? () => feature.mutate(badge.featured ? null : badge.id)
+                : undefined
+            }
+            disabled={feature.isPending}
+          />
+        ))}
       </div>
       {own && (
         <p className="mt-1.5 text-xs text-white/80">
