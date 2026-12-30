@@ -4,6 +4,7 @@ import { useCurrentInstance } from "~/hooks/useCurrentInstance";
 import { useImageUpload } from "~/hooks/useImageUpload";
 import { useLive } from "~/components/messages/useLive";
 import { errorMessage, mutate } from "~/lib/naru";
+import { pastedImages } from "~/lib/upload-image";
 import type { GroupChatInfo, GroupChatMessagePage } from "~/types/message";
 import type { Route } from "./+types/group-chats.$group_chat_id";
 
@@ -632,6 +633,12 @@ export default function GroupChatDetail() {
                 type="text"
                 value={newMessage}
                 onChange={(e) => setNewMessage(e.target.value)}
+                onPaste={(e) => {
+                  const files = pastedImages(e);
+                  if (!files.length) return;
+                  e.preventDefault();
+                  handleImageSelectFromHook(files);
+                }}
                 placeholder="메시지를 입력하세요..."
                 className="flex-1 px-4 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary"
                 disabled={isSending}

@@ -7,6 +7,7 @@ import { errorMessage, mutate } from "~/lib/naru";
 import {
   ALLOWED_IMAGE_TYPES,
   MAX_IMAGE_FILE_SIZE,
+  pastedImages,
   uploadImage,
 } from "~/lib/upload-image";
 import { Button } from "./ui/button";
@@ -19,16 +20,24 @@ interface BoardPostFormProps {
   boardSlug: string;
   onSuccess: () => void;
   onCancel: () => void;
+  /** The post to edit; without it, the form writes a new one. */
+  editing?: {
+    id: string;
+    title: string;
+    content: string;
+    image: { id: string } | null;
+  };
 }
 
 export function BoardPostForm({
   boardSlug,
   onSuccess,
   onCancel,
+  editing,
 }: BoardPostFormProps) {
   const { currentProfile } = useAuth();
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
+  const [title, setTitle] = useState(editing?.title ?? "");
+  const [content, setContent] = useState(editing?.content ?? "");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isUploadingImage, setIsUploadingImage] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -44,9 +53,8 @@ export function BoardPostForm({
 
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
-    const newContent =
-      content.substring(0, start) + text + content.substring(end);
-    setContent(newContent);
+    // What is written now, not when an upload started
+    setContent((prev) => prev.slice(0, start) + text + prev.slice(end));
 
     // Set cursor position after inserted text
     setTimeout(() => {
@@ -59,13 +67,14 @@ export function BoardPostForm({
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = event.target.files?.[0];
-    if (!file) return;
-
     // Reset file input
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
+    if (file) await uploadAndInsert(file);
+  };
 
+  const uploadAndInsert = async (file: File) => {
     // Validate file type
     if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
       toast.error("이미지 파일만 업로드 가능합니다 (JPG, PNG, GIF, WebP)");
@@ -102,17 +111,30 @@ export function BoardPostForm({
 
     try {
       setIsSubmitting(true);
-      await mutate("boards:createPost", {
-        slug: boardSlug,
+      const fields = {
         profile_id: currentProfile.id,
         title: title.trim(),
         content: content.trim(),
-      });
-      toast.success("게시글이 등록되었습니다");
+      };
+      if (editing)
+        await mutate("boards:updatePost", {
+          ...fields,
+          post_id: editing.id,
+          image_id: editing.image?.id ?? null,
+        });
+      else await mutate("boards:createPost", { ...fields, slug: boardSlug });
+      toast.success(
+        editing ? "게시글이 수정되었습니다" : "게시글이 등록되었습니다",
+      );
       onSuccess();
     } catch (err) {
-      console.error("Failed to create post:", err);
-      toast.error(errorMessage(err, "게시글 등록에 실패했습니다"));
+      console.error("Failed to save post:", err);
+      toast.error(
+        errorMessage(
+          err,
+          editing ? "게시글 수정에 실패했습니다" : "게시글 등록에 실패했습니다",
+        ),
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -124,7 +146,7 @@ export function BoardPostForm({
       className="bg-card rounded-2xl shadow-sm border border-border p-6"
     >
       <h3 className="text-lg font-semibold text-foreground mb-4">
-        새 게시글 작성
+        {editing ? "게시글 수정" : "새 게시글 작성"}
       </h3>
 
       <div className="space-y-4">
@@ -156,6 +178,12 @@ export function BoardPostForm({
               placeholder="내용을 입력하세요 (마크다운 형식 지원)"
               value={content}
               onChange={(e) => setContent(e.target.value)}
+              onPaste={(e) => {
+                const [file] = pastedImages(e);
+                if (!file || isUploadingImage) return;
+                e.preventDefault();
+                uploadAndInsert(file);
+              }}
               rows={8}
               className="resize-none"
             />
@@ -210,14 +238,19 @@ export function BoardPostForm({
           </Button>
           <Button
             type="submit"
-            disabled={!title.trim() || !content.trim() || isSubmitting}
+            disabled={
+              !title.trim() ||
+              !content.trim() ||
+              isSubmitting ||
+              isUploadingImage
+            }
           >
             {isSubmitting ? (
               <Spinner className="h-4 w-4 mr-2" />
             ) : (
               <Send className="h-4 w-4 mr-2" />
             )}
-            등록
+            {editing ? "저장" : "등록"}
           </Button>
         </div>
       </div>

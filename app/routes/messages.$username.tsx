@@ -13,6 +13,7 @@ import { DirectMessageReactions } from "~/components/DirectMessageReactions";
 import {
   ALLOWED_IMAGE_TYPES,
   MAX_IMAGE_FILE_SIZE,
+  pastedImages,
   uploadImage,
 } from "~/lib/upload-image";
 import { LoginButton } from "~/components/LoginButton";
@@ -147,7 +148,10 @@ export default function MessageConversation() {
   }, [latestUnreadId, currentProfileId, otherProfileId]);
 
   const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
+    addImages(Array.from(e.target.files || []));
+  };
+
+  const addImages = (files: File[]) => {
     if (files.length === 0) return;
 
     const validFiles: File[] = [];
@@ -590,6 +594,12 @@ export default function MessageConversation() {
                 value={newMessage}
                 onChange={(e) => setNewMessage(e.target.value)}
                 onKeyDown={handleKeyPress}
+                onPaste={(e) => {
+                  const files = pastedImages(e);
+                  if (!files.length) return;
+                  e.preventDefault();
+                  addImages(files);
+                }}
                 placeholder="메시지를 입력하세요..."
                 className="flex-1 resize-none border-0 focus:ring-0 p-0 text-sm placeholder:text-muted-foreground max-h-32"
                 rows={1}

@@ -123,6 +123,16 @@ test("a post's image must be the author's own upload", async () => {
     "invalid_image",
   );
   const post = await site.mutate("boards:createPost", { ...args, profile_id: profiles.alice }, as("m-alice"));
+  // An edit that names the image keeps it, and tells itself apart by its time.
+  assert.equal(post.updated_at, post.created_at);
+  site.now += 1000;
+  const edited = await site.mutate(
+    "boards:updatePost",
+    { post_id: post.id, profile_id: profiles.alice, title: "그림", content: "고침", image_id: imageId },
+    as("m-alice"),
+  );
+  assert.equal(edited.image.id, imageId);
+  assert.notEqual(edited.updated_at, edited.created_at);
   assert.equal(post.image.id, imageId);
   assert.equal(post.image.filename, "a.png");
 });

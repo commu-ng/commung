@@ -25,6 +25,7 @@ import { useAuth } from "~/hooks/useAuth";
 import { useImageUpload } from "~/hooks/useImageUpload";
 import { useMarkdownWithMentions } from "~/hooks/useMarkdownWithMentions";
 import { query } from "~/lib/naru";
+import { pastedImages } from "~/lib/upload-image";
 import type { PostImage } from "~/types/post";
 import type { Profile } from "~/types/profile";
 import { MarkdownHelpModal } from "./markdown-help-modal";
@@ -847,6 +848,12 @@ export function MessageComposer({
               onKeyDown={handleKeyDown}
               onClick={handleTextareaClick}
               onBlur={closeTagDropdown}
+              onPaste={(e) => {
+                const files = pastedImages(e);
+                if (!files.length) return;
+                e.preventDefault();
+                handleImageSelectFromHook(files);
+              }}
               onCompositionStart={handleCompositionStart}
               onCompositionUpdate={handleCompositionUpdate}
               onCompositionEnd={handleCompositionEnd}

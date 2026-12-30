@@ -72,3 +72,18 @@ export async function uploadImage(
     ...size,
   });
 }
+
+/**
+ * The images in a paste (a screenshot, a picture copied from a page), to
+ * attach as if picked from a file dialog. None when there is text to paste:
+ * a copied spreadsheet or document brings a picture of itself along.
+ */
+export function pastedImages(event: {
+  clipboardData: DataTransfer | null;
+}): File[] {
+  const data = event.clipboardData;
+  if (!data || data.getData("text/plain").trim()) return [];
+  return Array.from(data.files).filter((file) =>
+    file.type.startsWith("image/"),
+  );
+}
