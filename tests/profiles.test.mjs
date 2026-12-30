@@ -35,7 +35,8 @@ test("a profile is read by username, by anyone, with its post count", async () =
   );
   const alice = await site.query("profiles:get", { username: "ALICE" }, VISITOR);
   assert.deepEqual(Object.keys(alice).sort(), [
-    "bio", "created_at", "id", "name", "post_count", "profile_picture_url", "updated_at", "username",
+    "bio", "cover_url", "created_at", "id", "name", "portrait_url", "post_count",
+    "profile_picture_url", "updated_at", "username",
   ]);
   assert.equal(alice.post_count, 1);
   assert.equal(await refusal(site.query("profiles:get", { username: "nobody" })), "not_found");
@@ -100,6 +101,35 @@ test("owners update their profile and picture; admins cannot update", async () =
   );
   const set = await site.mutate("profiles:setPicture", { profile_id: profiles.alice, image_id: picture }, as("m-alice"));
   assert.equal(set.image_id, picture);
+});
+
+test("a profile's page has its own tall and wide pictures", async () => {
+  const { site, profiles } = await community();
+  const page = () => site.query("profiles:get", { username: "alice" });
+  const { portrait_url, cover_url } = await page();
+  assert.deepEqual({ portrait_url, cover_url }, { portrait_url: null, cover_url: null });
+  const portrait = await image(site, "m-alice");
+  const cover = await image(site, "m-alice");
+  const bobs = await image(site, "m-bob");
+  const urlOf = (id) => site.rows("SELECT url FROM images WHERE id = ?", id)[0].url;
+  const args = { profile_id: profiles.alice };
+  assert.equal(
+    await refusal(site.mutate("profiles:setPortrait", { ...args, image_id: bobs }, as("m-alice"))),
+    "invalid_image",
+  );
+  assert.equal(
+    await refusal(site.mutate("profiles:setCover", { ...args, image_id: bobs }, as("m-bob"))),
+    "not_found",
+  );
+  await site.mutate("profiles:setPortrait", { ...args, image_id: portrait }, as("m-alice"));
+  await site.mutate("profiles:setCover", { ...args, image_id: cover }, as("m-alice"));
+  const set = await page();
+  assert.equal(set.portrait_url, urlOf(portrait));
+  assert.equal(set.cover_url, urlOf(cover));
+  assert.equal(set.profile_picture_url, null);
+  await site.mutate("profiles:setPortrait", { ...args, image_id: null }, as("m-alice"));
+  assert.equal((await page()).portrait_url, null);
+  assert.equal((await page()).cover_url, urlOf(cover));
 });
 
 test("primary and only profiles are kept; others are deleted", async () => {

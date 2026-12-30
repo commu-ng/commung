@@ -1,6 +1,6 @@
 // The moderation log, newest first, for the owner and moderators; and for
 // the owner alone, whose direct messages can be read, and who read them.
-import { requireOwner, requireStaff } from "../modules/access.js";
+import { requireMainOwner, requireStaff } from "../modules/access.js";
 import {
   argsOf,
   iso,
@@ -55,7 +55,7 @@ export async function log(ctx: QueryCtx, args: unknown) {
  * `username` keeps to one profile's.
  */
 export async function messagePairs(ctx: QueryCtx, args: unknown) {
-  await requireOwner(ctx);
+  await requireMainOwner(ctx);
   const a = argsOf(args);
   const limit = limitOf(a.limit, 30, 100);
   const username =
@@ -95,7 +95,7 @@ export async function messagePairs(ctx: QueryCtx, args: unknown) {
 
 /** Whose direct messages were opened, by whom and when, newest first. */
 export async function messageViews(ctx: QueryCtx, args: unknown) {
-  await requireOwner(ctx);
+  await requireMainOwner(ctx);
   const a = argsOf(args);
   const { rows } = await ctx.sql<{
     id: string;

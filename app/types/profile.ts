@@ -5,6 +5,9 @@ export interface Profile {
   username: string;
   bio: string | null;
   profile_picture_url: string | null;
+  // The pictures of the profile's own page (profiles:get).
+  portrait_url?: string | null;
+  cover_url?: string | null;
   created_at: string;
   updated_at: string;
   active?: string | null;

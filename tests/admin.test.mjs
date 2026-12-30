@@ -143,6 +143,7 @@ test("staff list members with their profiles", async () => {
   assert.equal((await site.query("members:list", { limit: 2 }, as("m-owner"))).length, 2);
   assert.deepEqual(await site.query("members:stats", null, as("m-owner")), {
     owner: 1,
+    co_owner: 0,
     moderator: 0,
     member: 3,
   });
@@ -511,4 +512,96 @@ test("a reaction already given stays when the owner stops offering it", async ()
     as("m-alice"),
   );
   assert.deepEqual(reactions.map((r) => r.emoji), ["🎉"]);
+});
+
+test("a co-owner does what the owner does, but the owner's own", async () => {
+  const { site, profiles } = await community();
+  const setRole = (who, member, role) =>
+    site.mutate("members:setRole", { membership_id: member, role }, as(who));
+  await setRole("m-owner", "m-alice", "co_owner");
+  assert.equal((await site.query("me:session", null, as("m-alice"))).role, "co_owner");
+  assert.equal((await site.query("members:stats", null, as("m-alice"))).co_owner, 1);
+  assert.deepEqual(
+    (await site.query("members:list", { role: "co_owner" }, as("m-owner"))).map((m) => m.id),
+    ["m-alice"],
+  );
+
+  // Settings, announcements and the other members' roles.
+  await site.mutate("community:update", { name: "새 이름" }, as("m-alice"));
+  const notice = await site.mutate(
+    "posts:create",
+    { profile_id: profiles.alice, content: "공지", announcement: true },
+    as("m-alice"),
+  );
+  assert.ok(notice.id);
+  await setRole("m-alice", "m-bob", "moderator");
+  assert.equal((await site.query("me:session", null, as("m-bob"))).role, "moderator");
+
+  // Not: handing the community over, co-owners, the owner, direct messages.
+  assert.equal(await refusal(setRole("m-alice", "m-alice", "owner")), "not_owner");
+  assert.equal(await refusal(setRole("m-alice", "m-bob", "co_owner")), "not_owner");
+  assert.equal(await refusal(setRole("m-alice", "m-owner", "member")), "target_owner");
+  assert.equal(
+    await refusal(site.query("moderation:messagePairs", null, as("m-alice"))),
+    "not_owner",
+  );
+  assert.equal(
+    await refusal(site.query("moderation:messageViews", null, as("m-alice"))),
+    "not_owner",
+  );
+  assert.equal(
+    await refusal(
+      site.mutate(
+        "moderation:readMessages",
+        { profile_id: profiles.alice, profile_a: profiles.bob, profile_b: profiles.owner },
+        as("m-alice"),
+      ),
+    ),
+    "not_owner",
+  );
+  await setRole("m-owner", "m-bob", "co_owner");
+  assert.equal(await refusal(setRole("m-alice", "m-bob", "member")), "not_owner");
+  assert.equal(
+    await refusal(site.mutate("members:remove", { membership_id: "m-bob" }, as("m-alice"))),
+    "target_co_owner",
+  );
+  await setRole("m-owner", "m-bob", "member");
+  await site.mutate("members:remove", { membership_id: "m-bob" }, as("m-alice"));
+});
+
+test("a profile is shared with a co-owner, who loses it with the role", async () => {
+  const { site } = await community();
+  await site.mutate("members:setRole", { membership_id: "m-alice", role: "co_owner" }, as("m-owner"));
+  const shared = await site.mutate(
+    "profiles:create",
+    { name: "엔피시", username: "npc" },
+    as("m-owner"),
+  );
+  assert.equal(
+    (await site.query("profiles:list", null, as("m-owner"))).find((p) => p.username === "alice").user_role,
+    "co_owner",
+  );
+  await site.mutate(
+    "profiles:addUser",
+    { profile_id: shared.id, username: "alice", role: "admin" },
+    as("m-owner"),
+  );
+  const mine = async () =>
+    (await site.query("me:session", null, as("m-alice"))).profiles.map((p) => p.username);
+  assert.deepEqual((await mine()).sort(), ["alice", "npc"]);
+  await site.mutate("members:setRole", { membership_id: "m-alice", role: "member" }, as("m-owner"));
+  assert.deepEqual(await mine(), ["alice"]);
+});
+
+test("0017 keeps the members as they were", async () => {
+  const site = await testSite({ pending: "0017" });
+  site.run(
+    `INSERT INTO members (member, role, application_id, created_at, updated_at, activated_at)
+     VALUES ('a', 'owner', NULL, 1, 2, 3), ('b', 'moderator', 'x-1', 4, 5, NULL), ('c', 'member', NULL, 6, 7, 8)`,
+  );
+  const before = site.rows("SELECT * FROM members ORDER BY member");
+  site.migrate();
+  assert.deepEqual(site.rows("SELECT * FROM members ORDER BY member"), before);
+  site.run("UPDATE members SET role = 'co_owner' WHERE member = 'c'");
+  assert.throws(() => site.run("UPDATE members SET role = 'king' WHERE member = 'c'"));
 });

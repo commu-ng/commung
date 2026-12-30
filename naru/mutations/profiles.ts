@@ -176,6 +176,42 @@ export async function setPicture(ctx: MutationCtx, args: unknown) {
   return { ...imageJson(image), image_id: image.id };
 }
 
+/**
+ * Sets or takes away (`image_id` null) one of the pictures of a profile's
+ * own page, an image the caller registered: its owner or a member it is
+ * shared with.
+ */
+async function pageImage(ctx: MutationCtx, args: unknown) {
+  const a = argsOf(args);
+  const profile = await actingProfile(ctx, a.profile_id);
+  if (profile.activated_at === null)
+    ctx.fail("NOT_FOUND", "프로필을 찾을 수 없거나 귀하의 소유가 아닙니다", {
+      reason: "not_found",
+    });
+  if (a.image_id === null) return { profile, image: null };
+  const imageId = text(ctx, a.image_id, "image_id", { max: 200 });
+  const [image] = await ownImages(ctx, [imageId]);
+  return { profile, image: image ?? null };
+}
+
+/** The tall picture in the header of the profile's page. */
+export async function setPortrait(ctx: MutationCtx, args: unknown) {
+  const { profile, image } = await pageImage(ctx, args);
+  await ctx.sql`
+    UPDATE profiles SET portrait_id = ${image?.id ?? null}, updated_at = ${ctx.now}
+    WHERE id = ${profile.id}`;
+  return { portrait_url: image?.url ?? null };
+}
+
+/** The wide picture behind the header of the profile's page. */
+export async function setCover(ctx: MutationCtx, args: unknown) {
+  const { profile, image } = await pageImage(ctx, args);
+  await ctx.sql`
+    UPDATE profiles SET cover_id = ${image?.id ?? null}, updated_at = ${ctx.now}
+    WHERE id = ${profile.id}`;
+  return { cover_url: image?.url ?? null };
+}
+
 /** Deletes a profile the caller owns, but not their primary or only one. */
 async function deleteProfile(ctx: MutationCtx, args: unknown) {
   const profile = await ownedProfile(

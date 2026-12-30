@@ -35,7 +35,7 @@ naru-dev: `pnpm naru-dev dist --site commung`.
     (`argsOf`, `text`, `optionalText`, `id`, `ids`, `limitOf`, `offsetOf`)
     and refusals (`invalid`, `notFound`, `denied`), `list()` for
     `IN (SELECT value FROM json_each(?))`.
-  - `access.ts`: `requireMembership`, `requireStaff`, `requireOwner`,
+  - `access.ts`: `requireMembership`, `requireStaff`, `requireOwner`, `requireMainOwner`,
     `requireSiteOwner`, `actingProfile(ctx, profileId, { manage })`,
     `requireUnmuted`, `membersOfProfiles` (for `ctx.notify`).
   - `community.ts` (the settings row), `profiles.ts` (`profileJson`,
@@ -80,7 +80,10 @@ naru-dev: `pnpm naru-dev dist --site commung`.
   commung's `user`. Naru's admission stays `open`: commung's
   applications and approval are the site's own (`applications`), and an
   approved member has a `members` row with their role (`owner`,
-  `moderator`, `member`), commung's `membership`.
+  `co_owner`, `moderator`, `member`), commung's `membership`. A co-owner
+  (부소유자) passes `requireOwner`; what stays the owner's alone (handing the
+  community over, choosing co-owners, reading direct messages) asks
+  `requireMainOwner`.
 - The **community owner** is the member whose `members.role` is `owner`.
   The site's owner signs in as owner and member on the same page and calls
   `owner:claim` once; `owner:setup` opens the community. Everything else

@@ -64,6 +64,8 @@ const SECTIONS: {
   title: string;
   description: string;
   ownerOnly?: boolean;
+  /** The owner's alone, not a co-owner's. */
+  mainOwnerOnly?: boolean;
 }[] = [
   {
     to: "/admin/applications",
@@ -120,7 +122,7 @@ const SECTIONS: {
     icon: MessagesSquare,
     title: "메시지 열람",
     description: "멤버들의 1:1 메시지를 읽고, 열람 기록을 봅니다",
-    ownerOnly: true,
+    mainOwnerOnly: true,
   },
   {
     to: "/admin/commands",
@@ -306,7 +308,7 @@ function SiteOwnerPanel() {
 }
 
 function StaffSections() {
-  const { isOwner } = useCurrentInstance();
+  const { isOwner, isMainOwner } = useCurrentInstance();
   const { data: stats } = useQuery({
     queryKey: ["community-stats"],
     queryFn: () => query<Stats>("analytics:stats"),
@@ -342,25 +344,25 @@ function StaffSections() {
         </div>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
-        {SECTIONS.filter((section) => isOwner || !section.ownerOnly).map(
-          (section) => (
-            <Link key={section.to} to={section.to} className="block group">
-              <div className="bg-card rounded-2xl shadow-sm border border-border p-5 transition-all hover:shadow-md hover:border-primary/30 h-full">
-                <div className="flex items-center gap-3 mb-2">
-                  <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
-                    <section.icon className="h-5 w-5 text-primary-foreground" />
-                  </div>
-                  <h2 className="text-lg font-bold text-foreground">
-                    {section.title}
-                  </h2>
+        {SECTIONS.filter((section) =>
+          section.mainOwnerOnly ? isMainOwner : isOwner || !section.ownerOnly,
+        ).map((section) => (
+          <Link key={section.to} to={section.to} className="block group">
+            <div className="bg-card rounded-2xl shadow-sm border border-border p-5 transition-all hover:shadow-md hover:border-primary/30 h-full">
+              <div className="flex items-center gap-3 mb-2">
+                <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
+                  <section.icon className="h-5 w-5 text-primary-foreground" />
                 </div>
-                <p className="text-sm text-muted-foreground">
-                  {section.description}
-                </p>
+                <h2 className="text-lg font-bold text-foreground">
+                  {section.title}
+                </h2>
               </div>
-            </Link>
-          ),
-        )}
+              <p className="text-sm text-muted-foreground">
+                {section.description}
+              </p>
+            </div>
+          </Link>
+        ))}
       </div>
     </div>
   );

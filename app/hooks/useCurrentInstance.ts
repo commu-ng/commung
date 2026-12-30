@@ -43,8 +43,12 @@ export function useCurrentInstance() {
     instanceName: instance?.name || "",
     instanceSlug: instance?.slug || "",
     userRole: role,
-    isOwner: role === "owner",
-    isModerator: role === "moderator" || role === "owner",
+    // A co-owner (부소유자) does what the owner does; what stays the owner's
+    // alone (handing over, co-owners, direct messages) asks isMainOwner.
+    isOwner: role === "owner" || role === "co_owner",
+    isMainOwner: role === "owner",
+    isModerator:
+      role === "moderator" || role === "owner" || role === "co_owner",
     showAllReplies: currentInstance?.show_all_replies ?? false,
     themeKeyColor: instance?.theme_key_color ?? null,
     // The site owner's own look: 사용자 CSS and the /_owner/ files, once the

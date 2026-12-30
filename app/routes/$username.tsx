@@ -216,16 +216,38 @@ export default function ProfileProfile() {
               className={`bg-gradient-to-r ${getGradientForUser(
                 profile.username,
                 profile.name,
-              )} px-6 py-8`}
+              )} relative isolate ${profile.portrait_url ? "sm:flex" : ""}`}
             >
-              <div className="flex items-center gap-4">
-                <ProfileAvatar
-                  profilePictureUrl={profile.profile_picture_url || undefined}
-                  name={profile.name}
-                  username={profile.username}
-                  size="xl"
-                  className="bg-white/20 backdrop-blur"
+              {profile.cover_url && (
+                <div
+                  className="profile-cover"
+                  data-portrait={profile.portrait_url ? "" : undefined}
+                  aria-hidden="true"
+                >
+                  <img src={profile.cover_url} alt="" />
+                </div>
+              )}
+              {/* The tall picture takes the round one's place: across the
+                  top on phones, on the left elsewhere. */}
+              {profile.portrait_url && (
+                <img
+                  src={profile.portrait_url}
+                  alt={`${profile.name}의 프로필 그림`}
+                  className="w-full aspect-[3/4] max-h-96 sm:max-h-none sm:w-2/5 sm:self-start shrink-0 object-cover object-top"
                 />
+              )}
+              <div
+                className={`flex min-w-0 flex-1 items-center gap-4 px-6 py-8 ${profile.cover_url ? "[text-shadow:0_1px_3px_rgb(0_0_0/0.6)]" : ""}`}
+              >
+                {!profile.portrait_url && (
+                  <ProfileAvatar
+                    profilePictureUrl={profile.profile_picture_url || undefined}
+                    name={profile.name}
+                    username={profile.username}
+                    size="xl"
+                    className="bg-white/20 backdrop-blur"
+                  />
+                )}
                 <div className="min-w-0 text-white">
                   <h2 className="text-2xl font-bold">{profile.name}</h2>
                   <p className="text-white/90 text-lg">@{profile.username}</p>

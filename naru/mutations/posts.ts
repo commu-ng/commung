@@ -1,7 +1,7 @@
 // Writing posts: commung's POST/PATCH/DELETE /app/posts/:id and its
 // bookmark, reactions, pin and report. Each first publishes scheduled posts
 // whose time has come (publishDue, modules/posts.ts).
-import { actingProfile, isStaff } from "../modules/access.js";
+import { actingProfile, isOwnerRole, isStaff } from "../modules/access.js";
 import { settingsOf } from "../modules/community.js";
 import {
   argsOf,
@@ -161,7 +161,7 @@ export async function update(ctx: MutationCtx, args: unknown) {
     announcement !== undefined &&
     announcement !== (post.announcement === 1)
   ) {
-    if (profile.membership.role !== "owner")
+    if (!isOwnerRole(profile.membership.role))
       denied(ctx, "공지사항 설정은 소유자만 할 수 있습니다", "not_owner");
     if (announcement && post.depth !== 0)
       invalid(
@@ -394,7 +394,7 @@ export async function report(ctx: MutationCtx, args: unknown) {
     VALUES (${uuidv7(ctx.now)}, ${postId}, ${profile.id}, ${profile.membership.member},
       ${reason}, ${ctx.now})`;
   const { rows: staff } = await ctx.sql<{ member: string }>`
-    SELECT member FROM members WHERE role IN ('owner', 'moderator')`;
+    SELECT member FROM members WHERE role IN ('owner', 'co_owner', 'moderator')`;
   const recipients = staff
     .map((row) => row.member)
     .filter((member) => member !== profile.membership.member);

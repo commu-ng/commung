@@ -8,7 +8,7 @@
 // published once scheduled_at <= ctx.now, `VISIBLE`); every posts mutation
 // first runs publishDue, which marks the due ones published and sends what
 // publishing sends (mention notifications, a command's reply).
-import { membersOfProfiles } from "./access.js";
+import { isOwnerRole, isStaffRole, membersOfProfiles } from "./access.js";
 import { type CommandTrigger, commandReply } from "./commands.js";
 import { settingsOf } from "./community.js";
 import {
@@ -324,7 +324,7 @@ async function writePost(
     const { rows: roles } = await ctx.sql<{ role: string }>`
       SELECT role FROM members WHERE member = ${post.actorMember}`;
     const role = roles[0]?.role;
-    const staff = role === "owner" || role === "moderator";
+    const staff = isStaffRole(role);
     if (ctx.now < settings.starts_at && !staff)
       denied(ctx, "커뮤가 아직 시작되지 않았습니다", "community_not_started");
     if (scheduledAt !== null) {
@@ -346,7 +346,7 @@ async function writePost(
         );
     }
     if (post.announcement) {
-      if (role !== "owner")
+      if (!isOwnerRole(role))
         denied(ctx, "공지사항은 소유자만 작성할 수 있습니다", "not_owner");
       if (inReplyToId)
         invalid(

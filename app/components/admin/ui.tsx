@@ -162,13 +162,18 @@ export function StatusBadge({ status }: { status: string }) {
   );
 }
 
-export type Role = "owner" | "moderator" | "member";
+export type Role = "owner" | "co_owner" | "moderator" | "member";
 
 export const ROLE_CONFIG = {
   owner: {
     label: "소유자",
     icon: Crown,
     className: "bg-destructive/15 text-destructive",
+  },
+  co_owner: {
+    label: "부소유자",
+    icon: Crown,
+    className: "bg-destructive/10 text-destructive",
   },
   moderator: {
     label: "모더레이터",
@@ -368,19 +373,21 @@ export function Notice({
 }
 
 /**
- * Renders `children` only for the community's owner (`owner`) or its owner
- * and moderators (`staff`); others see why not.
+ * Renders `children` only for the community's owner and co-owners
+ * (`owner`), them and its moderators (`staff`), or the owner alone
+ * (`main_owner`); others see why not.
  */
 export function AdminGate({
   need,
   children,
 }: {
-  need: "owner" | "staff";
+  need: "owner" | "staff" | "main_owner";
   children: ReactNode;
 }) {
   const { user, isLoading, login } = useAuth();
   const {
     isOwner,
+    isMainOwner,
     isModerator,
     isLoading: instanceLoading,
   } = useCurrentInstance();
@@ -401,15 +408,19 @@ export function AdminGate({
         <Button onClick={() => login()}>로그인</Button>
       </Notice>
     );
-  const allowed = need === "owner" ? isOwner : isModerator;
+  const allowed = {
+    owner: isOwner,
+    staff: isModerator,
+    main_owner: isMainOwner,
+  }[need];
   if (!allowed)
     return (
       <Notice
         title="접근 권한이 없습니다"
         description={
-          need === "owner"
-            ? "커뮤 소유자만 접근할 수 있습니다."
-            : "모더레이터 또는 소유자만 접근할 수 있습니다."
+          need === "staff"
+            ? "모더레이터 또는 소유자만 접근할 수 있습니다."
+            : "커뮤 소유자만 접근할 수 있습니다."
         }
       >
         <Link to="/">

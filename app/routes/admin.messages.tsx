@@ -335,7 +335,7 @@ function MessagesPage() {
 
 export default function AdminMessages() {
   return (
-    <AdminGate need="owner">
+    <AdminGate need="main_owner">
       <div className="container mx-auto py-8 px-4 max-w-3xl space-y-6">
         <BackToAdmin />
         <PageHeader

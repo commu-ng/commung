@@ -7,7 +7,7 @@ import { type Ctx, denied, id, notFound } from "./core.js";
 
 export interface Membership {
   member: string;
-  role: "owner" | "moderator" | "member";
+  role: "owner" | "co_owner" | "moderator" | "member";
   application_id: string | null;
   created_at: number;
   activated_at: number | null;
@@ -38,8 +38,19 @@ export async function requireMembership(ctx: Ctx): Promise<Membership> {
   return membership;
 }
 
+/**
+ * Whether a role may do what the owner does: the owner's, or a co-owner's
+ * (부소유자). What stays the owner's alone asks requireMainOwner.
+ */
+export const isOwnerRole = (role: string | null | undefined) =>
+  role === "owner" || role === "co_owner";
+
+/** Whether a role is the owner's, a co-owner's or a moderator's. */
+export const isStaffRole = (role: string | null | undefined) =>
+  isOwnerRole(role) || role === "moderator";
+
 export const isStaff = (membership: Membership | null) =>
-  membership?.role === "owner" || membership?.role === "moderator";
+  isStaffRole(membership?.role);
 
 /** A moderator's or the owner's membership; refuses everyone else. */
 export async function requireStaff(ctx: Ctx): Promise<Membership> {
@@ -53,8 +64,16 @@ export async function requireStaff(ctx: Ctx): Promise<Membership> {
   return membership;
 }
 
-/** The community owner's membership; refuses everyone else. */
+/** The community owner's or a co-owner's membership; refuses everyone else. */
 export async function requireOwner(ctx: Ctx): Promise<Membership> {
+  const membership = await requireMembership(ctx);
+  if (!isOwnerRole(membership.role))
+    denied(ctx, "커뮤 소유자만 접근할 수 있습니다.", "not_owner");
+  return membership;
+}
+
+/** The owner's membership; refuses everyone else, co-owners too. */
+export async function requireMainOwner(ctx: Ctx): Promise<Membership> {
   const membership = await requireMembership(ctx);
   if (membership.role !== "owner")
     denied(ctx, "커뮤 소유자만 접근할 수 있습니다.", "not_owner");

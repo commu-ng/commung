@@ -84,14 +84,23 @@ export async function get(ctx: QueryCtx, args: unknown) {
   const profile = await profileByUsername(ctx, username, { active: true });
   if (!profile)
     ctx.fail("NOT_FOUND", "프로필을 찾을 수 없습니다", { reason: "not_found" });
-  const { rows } = await ctx.sql<{ url: string }>`
-    SELECT url FROM images WHERE id = ${profile.picture_id}`;
+  const { rows } = await ctx.sql<{
+    picture: string | null;
+    portrait: string | null;
+    cover: string | null;
+  }>`SELECT (SELECT url FROM images WHERE id = p.picture_id) AS picture,
+      (SELECT url FROM images WHERE id = p.portrait_id) AS portrait,
+      (SELECT url FROM images WHERE id = p.cover_id) AS cover
+     FROM profiles p WHERE p.id = ${profile.id}`;
   return {
     id: profile.id,
     username: profile.username,
     name: profile.name,
     bio: profile.bio,
-    profile_picture_url: rows[0]?.url ?? null,
+    profile_picture_url: rows[0]?.picture ?? null,
+    // The pictures of the profile's own page (profiles:setPortrait, setCover).
+    portrait_url: rows[0]?.portrait ?? null,
+    cover_url: rows[0]?.cover ?? null,
     created_at: iso(profile.created_at),
     updated_at: iso(profile.updated_at),
     post_count: await postCountOf(ctx, profile.id),

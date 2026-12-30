@@ -14,7 +14,9 @@ import {
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
+import { ImageCropper, isMovingPicture } from "~/components/image-cropper";
 import { ProfileAvatar } from "~/components/profile-avatar";
+import { ProfilePageImages } from "~/components/profile-page-images";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
@@ -54,6 +56,8 @@ export default function ProfileSettings() {
   >(null);
   const [usernameError, setUsernameError] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // The picked picture, while its place in the round frame is chosen.
+  const [cropping, setCropping] = useState<File | null>(null);
 
   // Username validation function
   const validateUsername = useCallback(
@@ -106,6 +110,8 @@ export default function ProfileSettings() {
     e: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const files = Array.from(e.target.files || []);
+    // The same file may be picked again after cancelling.
+    e.target.value = "";
     if (files.length === 0) return;
 
     const file = files[0];
@@ -121,6 +127,12 @@ export default function ProfileSettings() {
       return;
     }
 
+    if (await isMovingPicture(file)) await uploadProfilePicture(file);
+    else setCropping(file);
+  };
+
+  const uploadProfilePicture = async (file: File) => {
+    setCropping(null);
     // Show preview
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -357,7 +369,21 @@ export default function ProfileSettings() {
                   onChange={handleProfilePictureChange}
                   className="hidden"
                 />
+                {cropping && (
+                  <ImageCropper
+                    file={cropping}
+                    aspect={1}
+                    round
+                    outputWidth={512}
+                    title="프로필 사진 자르기"
+                    onCancel={() => setCropping(null)}
+                    onDone={uploadProfilePicture}
+                    onUnreadable={uploadProfilePicture}
+                  />
+                )}
               </div>
+
+              <ProfilePageImages profile={profile} />
 
               {/* Display Name */}
               <div className="space-y-3">

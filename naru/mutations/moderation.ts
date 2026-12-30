@@ -3,8 +3,9 @@
 // reading of direct messages, each logged in message_views.
 import {
   actingProfile,
+  isStaff,
+  requireMainOwner,
   requireMembership,
-  requireOwner,
 } from "../modules/access.js";
 import { logModeration, moderatorProfileId } from "../modules/admin.js";
 import {
@@ -30,7 +31,7 @@ import {
 /** The moderator's profile and the target profile, checked as commung did. */
 async function moderate(ctx: MutationCtx, args: unknown) {
   const me = await requireMembership(ctx);
-  if (me.role !== "owner" && me.role !== "moderator")
+  if (!isStaff(me))
     denied(
       ctx,
       "소유자 또는 모더레이터만 이 작업을 수행할 수 있습니다",
@@ -104,7 +105,7 @@ const VIEW_MS = 60 * 60 * 1000;
  * hour, or counts as one.
  */
 export async function readMessages(ctx: MutationCtx, args: unknown) {
-  const { member } = await requireOwner(ctx);
+  const { member } = await requireMainOwner(ctx);
   const a = argsOf(args);
   const viewer = await actingProfile(ctx, a.profile_id);
   const profileA = id(ctx, a.profile_a, "profile_a");

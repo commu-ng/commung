@@ -17,6 +17,7 @@ import inventory from "./commands/inventory.js";
 import items from "./commands/items.js";
 import roll from "./commands/roll.js";
 import use from "./commands/use.js";
+import { isOwnerRole } from "./access.js";
 import type { Command, CommandRole, CommandTrigger } from "./command-kit.js";
 import { type Ctx, type MutationCtx, uuidv7 } from "./core.js";
 
@@ -68,7 +69,7 @@ export function parseSlashCommand(
 }
 
 function roleSatisfies(actor: string | null, required: CommandRole) {
-  if (actor === "owner") return true;
+  if (isOwnerRole(actor)) return true;
   return actor === "moderator" && required === "moderator";
 }
 

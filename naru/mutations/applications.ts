@@ -18,6 +18,7 @@ import {
 import { settingsOf } from "../modules/community.js";
 import {
   argsOf,
+  denied,
   id,
   invalid,
   iso,
@@ -176,7 +177,7 @@ export async function review(ctx: MutationCtx, args: unknown) {
  * and an approved one's membership ends and its profile is deactivated.
  */
 export async function revoke(ctx: MutationCtx, args: unknown) {
-  await requireOwner(ctx);
+  const me = await requireOwner(ctx);
   const application = await applicationById(
     ctx,
     id(ctx, argsOf(args).application_id, "application_id"),
@@ -184,6 +185,10 @@ export async function revoke(ctx: MutationCtx, args: unknown) {
   if (application.status === "pending")
     invalid(ctx, "대기 중인 지원서는 취소할 수 없습니다", "pending");
   if (application.status === "approved") {
+    const { rows: members } = await ctx.sql<{ role: string }>`
+      SELECT role FROM members WHERE application_id = ${application.id}`;
+    if (members[0]?.role === "co_owner" && me.role !== "owner")
+      denied(ctx, "부소유자는 소유자만 내보낼 수 있습니다", "target_co_owner");
     await ctx.sql`
       DELETE FROM members WHERE application_id = ${application.id} AND role <> 'owner'`;
     await ctx.sql`

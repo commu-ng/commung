@@ -167,17 +167,20 @@ const groupColor = (group: string) => {
 
 const ROLE_DESCRIPTIONS = {
   owner: "커뮤의 모든 권한을 가집니다",
+  co_owner: "소유권 이전, 부소유자 지정, 메시지 열람을 뺀 소유자 권한",
   moderator: "멤버 관리 및 게시물 삭제 권한을 가집니다",
   member: "기본 멤버 권한을 가집니다",
 } as const;
 
 function RoleDialog({
   member,
+  isMainOwner,
   open,
   onClose,
   onDone,
 }: {
   member: CommunityMember;
+  isMainOwner: boolean;
   open: boolean;
   onClose: () => void;
   onDone: () => void;
@@ -224,7 +227,10 @@ function RoleDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(["owner", "moderator", "member"] as const).map((r) => (
+                {(isMainOwner
+                  ? (["owner", "co_owner", "moderator", "member"] as const)
+                  : (["moderator", "member"] as const)
+                ).map((r) => (
                   <SelectItem key={r} value={r}>
                     <div className="flex items-center gap-2">
                       <Badge
@@ -365,10 +371,12 @@ function MuteDialog({
 function MemberCard({
   member,
   isOwner,
+  isMainOwner,
   onUpdate,
 }: {
   member: CommunityMember;
   isOwner: boolean;
+  isMainOwner: boolean;
   onUpdate: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -381,8 +389,11 @@ function MemberCard({
   const [removing, setRemoving] = useState(false);
   const self = member.is_current_user;
   const displayName = displayNameOf(member);
-  const canChangeRole = isOwner && member.role !== "owner";
-  const canRemove = isOwner && member.role !== "owner" && !self;
+  // Co-owners are the owner's to change or remove.
+  const canChangeRole =
+    member.role !== "owner" &&
+    (member.role === "co_owner" ? isMainOwner : isOwner);
+  const canRemove = canChangeRole && !self;
   const canLeave = self && member.role !== "owner";
 
   const remove = async () => {
@@ -545,6 +556,7 @@ function MemberCard({
 
       {showRole && (
         <RoleDialog
+          isMainOwner={isMainOwner}
           member={member}
           open={showRole}
           onClose={() => setShowRole(false)}
@@ -607,7 +619,7 @@ function MemberCard({
 
 function MemberManagement() {
   const queryClient = useQueryClient();
-  const { isOwner } = useCurrentInstance();
+  const { isOwner, isMainOwner } = useCurrentInstance();
   const [searchQuery, setSearchQuery] = useState("");
   const [debounced, setDebounced] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | Role>("all");
@@ -642,12 +654,11 @@ function MemberManagement() {
   });
   const members = useMemo(() => data?.pages.flat() ?? [], [data?.pages]);
 
-  const { data: roleStats = { owner: 0, moderator: 0, member: 0 } } = useQuery({
+  const {
+    data: roleStats = { owner: 0, co_owner: 0, moderator: 0, member: 0 },
+  } = useQuery({
     queryKey: ["community-member-stats"],
-    queryFn: () =>
-      query<{ owner: number; moderator: number; member: number }>(
-        "members:stats",
-      ),
+    queryFn: () => query<Record<Role, number>>("members:stats"),
   });
 
   const update = () => {
@@ -683,16 +694,20 @@ function MemberManagement() {
         </div>
       </CardHeader>
       <CardContent className="space-y-6">
-        <div className="grid grid-cols-4 gap-4">
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-4">
           <div className="text-center">
             <div className="text-2xl font-bold">
-              {roleStats.owner + roleStats.moderator + roleStats.member}
+              {roleStats.owner +
+                roleStats.co_owner +
+                roleStats.moderator +
+                roleStats.member}
             </div>
             <div className="text-sm text-muted-foreground">총 멤버</div>
           </div>
           {(
             [
               ["owner", Crown, "text-destructive"],
+              ["co_owner", Crown, "text-destructive/70"],
               ["moderator", Shield, "text-primary"],
               ["member", UserIcon, "text-muted-foreground"],
             ] as const
@@ -729,6 +744,7 @@ function MemberManagement() {
             <SelectContent>
               <SelectItem value="all">모든 역할</SelectItem>
               <SelectItem value="owner">소유자</SelectItem>
+              <SelectItem value="co_owner">부소유자</SelectItem>
               <SelectItem value="moderator">모더레이터</SelectItem>
               <SelectItem value="member">멤버</SelectItem>
             </SelectContent>
@@ -776,6 +792,7 @@ function MemberManagement() {
                     key={member.id}
                     member={member}
                     isOwner={isOwner}
+                    isMainOwner={isMainOwner}
                     onUpdate={update}
                   />
                 ))}

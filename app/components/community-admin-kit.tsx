@@ -161,7 +161,7 @@ export function AdminGate({
   denied: string;
   children: ReactNode;
 }) {
-  const { userRole, isLoading } = useCurrentInstance();
+  const { isOwner, isModerator, isLoading } = useCurrentInstance();
   if (isLoading)
     return (
       <div className="min-h-screen bg-background p-4">
@@ -180,8 +180,7 @@ export function AdminGate({
         </div>
       </div>
     );
-  const allowed =
-    userRole === "owner" || (allow === "staff" && userRole === "moderator");
+  const allowed = allow === "staff" ? isModerator : isOwner;
   if (!allowed)
     return (
       <div className="min-h-screen bg-background p-4">
