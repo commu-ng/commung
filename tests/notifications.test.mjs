@@ -59,6 +59,37 @@ test("a profile's notifications: newest first, with sender and post, only for it
   assert.equal(second.data[0].type, "reply");
 });
 
+test("the list narrows to replies and mentions, or to reactions", async () => {
+  const { site, profiles } = await setup();
+  site.now += 1000;
+  await site.mutate(
+    "posts:create",
+    { profile_id: profiles.bob, content: "안녕 @alice" },
+    as("m-bob"),
+  );
+  const list = (args) =>
+    site.query("notifications:list", { profile_id: profiles.alice, ...args }, as("m-alice"));
+  const typesOf = (result) => result.data.map((row) => row.type);
+  const conversation = await list({ filter: "conversation" });
+  assert.deepEqual(typesOf(conversation), ["mention", "reply"]);
+  assert.equal(conversation.pagination.total_count, 2);
+  const reaction = await list({ filter: "reaction" });
+  assert.deepEqual(typesOf(reaction), ["reaction"]);
+  assert.equal(reaction.pagination.total_count, 1);
+  // Pages stay inside the filter, past the reaction between the two.
+  const first = await list({ filter: "conversation", limit: 1 });
+  assert.equal(first.pagination.has_more, true);
+  const next = await list({
+    filter: "conversation",
+    limit: 1,
+    cursor: first.pagination.next_cursor,
+  });
+  assert.deepEqual(typesOf(next), ["reply"]);
+  assert.equal(next.pagination.has_more, false);
+  // An unknown filter lists all.
+  assert.equal((await list({ filter: "toString" })).data.length, 3);
+});
+
 test("notifications about deleted posts are left out", async () => {
   const { site, profiles, reply } = await setup();
   await site.mutate("posts:remove", { post_id: reply.id, profile_id: profiles.bob }, as("m-bob"));
@@ -70,7 +101,7 @@ test("unread count, mark read, unread, all read and delete", async () => {
   const { site, profiles } = await setup();
   const args = { profile_id: profiles.alice };
   const count = () => site.query("notifications:unreadCount", args, as("m-alice"));
-  assert.deepEqual(await count(), { count: 2 });
+  assert.deepEqual(await count(), { count: 2, conversation: 1, reaction: 1 });
   assert.equal(
     await refusal(site.query("notifications:unreadCount", args, as("m-bob"))),
     "not_profile_owner",
@@ -78,16 +109,17 @@ test("unread count, mark read, unread, all read and delete", async () => {
   const [{ id }] = (await site.query("notifications:list", args, as("m-alice"))).data;
   const read = await site.mutate("notifications:markRead", { ...args, notification_id: id }, as("m-alice"));
   assert.equal(read.is_read, true);
-  assert.deepEqual(await count(), { count: 1 });
+  // The newest, read here, is the reaction.
+  assert.deepEqual(await count(), { count: 1, conversation: 1, reaction: 0 });
   assert.equal(
     await refusal(site.mutate("notifications:markRead", { profile_id: profiles.bob, notification_id: id }, as("m-bob"))),
     "not_found",
   );
   await site.mutate("notifications:markUnread", { ...args, notification_id: id }, as("m-alice"));
-  assert.deepEqual(await count(), { count: 2 });
+  assert.deepEqual(await count(), { count: 2, conversation: 1, reaction: 1 });
   const all = await site.mutate("notifications:markAllRead", args, as("m-alice"));
   assert.equal(all.all_read, true);
-  assert.deepEqual(await count(), { count: 0 });
+  assert.deepEqual(await count(), { count: 0, conversation: 0, reaction: 0 });
   await site.mutate("notifications:remove", { ...args, notification_id: id }, as("m-alice"));
   const left = await site.query("notifications:list", args, as("m-alice"));
   assert.equal(left.data.length, 1);

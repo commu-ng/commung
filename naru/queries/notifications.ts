@@ -11,6 +11,12 @@ import {
 import { recipientProfile } from "../modules/post-notifications.js";
 import { authorsById } from "../modules/post-data.js";
 
+/** The kinds a list can be narrowed to (`filter`), and their types. */
+const FILTERS: Readonly<Record<string, readonly string[]>> = {
+  conversation: ["reply", "mention"],
+  reaction: ["reaction"],
+};
+
 interface NotificationRow {
   id: string;
   type: string;
@@ -24,23 +30,33 @@ interface NotificationRow {
 /**
  * The profile's notifications, newest first, with who sent each and the
  * post it is about; those whose sender or post was deleted are left out.
+ * `filter` keeps only "conversation" (replies and mentions) or "reaction",
+ * so a burst of reactions does not bury the replies.
  */
 export async function list(ctx: QueryCtx, args: unknown) {
   const a = argsOf(args);
   const profileId = await recipientProfile(ctx, a.profile_id);
   const limit = limitOf(a.limit);
   const cursor = typeof a.cursor === "string" && a.cursor ? a.cursor : null;
-  const values: SqlValue[] = [profileId];
+  const types =
+    typeof a.filter === "string" && Object.hasOwn(FILTERS, a.filter)
+      ? FILTERS[a.filter]
+      : undefined;
+  const ofType = types ? "AND type IN (SELECT value FROM json_each(?))" : "";
+  const base: SqlValue[] = types ? [profileId, jsonList(types)] : [profileId];
+  const values = [...base];
   if (cursor) values.push(cursor);
   values.push(limit + 1);
   const { rows: read } = await ctx.sql<NotificationRow>(
     `SELECT id, type, message, profile_id, post_id, read_at, created_at
-     FROM notifications WHERE recipient_id = ? ${cursor ? "AND id < ?" : ""}
+     FROM notifications WHERE recipient_id = ? ${ofType} ${cursor ? "AND id < ?" : ""}
      ORDER BY id DESC LIMIT ?`,
     values,
   );
-  const { rows: counts } = await ctx.sql<{ n: number }>`
-    SELECT count(*) AS n FROM notifications WHERE recipient_id = ${profileId}`;
+  const { rows: counts } = await ctx.sql<{ n: number }>(
+    `SELECT count(*) AS n FROM notifications WHERE recipient_id = ? ${ofType}`,
+    base,
+  );
   const hasMore = read.length > limit;
   const rows = read.slice(0, limit);
 
@@ -98,12 +114,24 @@ export async function list(ctx: QueryCtx, args: unknown) {
   };
 }
 
-/** How many of the profile's notifications are unread; pages subscribe to it. */
+/**
+ * How many of the profile's notifications are unread, in all and for each
+ * of the list's filters; pages subscribe to it.
+ */
 export async function unreadCount(ctx: QueryCtx, args: unknown) {
   const a = argsOf(args);
   const profileId = await recipientProfile(ctx, a.profile_id);
-  const { rows } = await ctx.sql<{ n: number }>`
-    SELECT count(*) AS n FROM notifications
-    WHERE recipient_id = ${profileId} AND read_at IS NULL`;
-  return { count: rows[0]?.n ?? 0 };
+  const { rows } = await ctx.sql<{ type: string; n: number }>`
+    SELECT type, count(*) AS n FROM notifications
+    WHERE recipient_id = ${profileId} AND read_at IS NULL GROUP BY type`;
+  const unread = (types?: readonly string[]) =>
+    rows.reduce(
+      (sum, row) => (!types || types.includes(row.type) ? sum + row.n : sum),
+      0,
+    );
+  return {
+    count: unread(),
+    conversation: unread(FILTERS.conversation),
+    reaction: unread(FILTERS.reaction),
+  };
 }

@@ -1,4 +1,4 @@
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AtSign,
   Bell,
@@ -7,11 +7,13 @@ import {
   CheckCheck,
   MessageCircle,
   RotateCcw,
+  Smile,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { LoginButton } from "~/components/LoginButton";
 import { LoadingState } from "~/components/shared/LoadingState";
+import { LoadMoreError } from "~/components/shared/LoadMoreError";
 import { Card, CardContent, CardHeader } from "~/components/ui/card";
 import { Spinner } from "~/components/ui/spinner";
 import {
@@ -64,8 +66,43 @@ interface Notification {
   } | null;
 }
 
+type Filter = "all" | "conversation" | "reaction";
+
+const FILTERS: { value: Filter; label: string; empty: string }[] = [
+  {
+    value: "all",
+    label: "전체",
+    empty: "새로운 답글이나 멘션이 있으면 여기에 표시됩니다.",
+  },
+  {
+    value: "conversation",
+    label: "답글·멘션",
+    empty: "새로운 답글이나 멘션이 있으면 여기에 표시됩니다.",
+  },
+  {
+    value: "reaction",
+    label: "반응",
+    empty: "내 게시물에 반응이 달리면 여기에 표시됩니다.",
+  },
+];
+
+/** What `notifications:unreadCount` answers. */
+interface UnreadCounts {
+  count: number;
+  conversation: number;
+  reaction: number;
+}
+
+const NONE_UNREAD: UnreadCounts = { count: 0, conversation: 0, reaction: 0 };
+
 export default function Notifications() {
   const [isMarkingAllRead, setIsMarkingAllRead] = useState(false);
+  const [filter, setFilter] = useState<Filter>("all");
+  // What was new on arriving: opening the page marks everything read, and
+  // the tabs go on showing it for this visit.
+  const [arrived, setArrived] = useState(NONE_UNREAD);
+  const [unread, setUnread] = useState(NONE_UNREAD);
+  const queryClient = useQueryClient();
   const { isAuthenticated, currentProfile, isLoading: authLoading } = useAuth();
   const { refreshUnreadCounts } = useUnreadCount();
   const { instanceSlug } = useCurrentInstance();
@@ -83,11 +120,11 @@ export default function Notifications() {
     fetchNextPage,
     hasNextPage,
     isFetchingNextPage,
+    isFetchNextPageError,
     isLoading,
     isError,
-    refetch,
   } = useInfiniteQuery({
-    queryKey: ["notifications", currentProfile?.id],
+    queryKey: ["notifications", currentProfile?.id, filter],
     queryFn: async ({ pageParam }: { pageParam: string | undefined }) => {
       if (!currentProfile?.id) {
         return {
@@ -99,6 +136,7 @@ export default function Notifications() {
       return query<Page<Notification>>("notifications:list", {
         profile_id: currentProfile.id,
         limit: NOTIFICATIONS_PER_PAGE,
+        ...(filter !== "all" && { filter }),
         ...(pageParam && { cursor: pageParam }),
       });
     },
@@ -112,6 +150,17 @@ export default function Notifications() {
   });
 
   const notifications = data?.pages.flatMap((page) => page.data) ?? [];
+  const showEmpty = notifications.length === 0 && !isLoading && !isError;
+
+  // Loads the open tab again, and the other tabs when they are opened next.
+  const currentProfileId = currentProfile?.id;
+  const reload = useCallback(
+    () =>
+      queryClient.invalidateQueries({
+        queryKey: ["notifications", currentProfileId],
+      }),
+    [queryClient, currentProfileId],
+  );
 
   const markAllAsRead = async () => {
     if (!currentProfile) return;
@@ -121,8 +170,9 @@ export default function Notifications() {
       await mutate("notifications:markAllRead", {
         profile_id: currentProfile.id,
       });
+      setArrived(NONE_UNREAD);
       // Refetch notifications to update read status
-      refetch();
+      reload();
       // Refresh unread counts immediately
       refreshUnreadCounts();
     } catch (err) {
@@ -132,12 +182,12 @@ export default function Notifications() {
     }
   };
 
-  // Infinite scroll trigger
+  // Infinite scroll trigger; a page that failed waits for its retry button
   const loadMore = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
+    if (hasNextPage && !isFetchingNextPage && !isFetchNextPageError) {
       fetchNextPage();
     }
-  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
 
   // Scroll event listener for infinite scroll
   useEffect(() => {
@@ -159,23 +209,22 @@ export default function Notifications() {
     return () => window.removeEventListener("scroll", handleScroll);
   }, [loadMore]);
 
-  const currentProfileId = currentProfile?.id;
-
   // Each visit to the tab (clicking it again too: a new location key)
   // reloads the list, then marks everything read so the badge clears; a
   // visit with nothing unread makes no mutation.
   const { key: visit } = useLocation();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: once per visit; refetch and refreshUnreadCounts are stable enough not to repeat it.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per visit; reload and refreshUnreadCounts are stable enough not to repeat it.
   useEffect(() => {
     if (!isAuthenticated || !currentProfileId) return;
     let cancelled = false;
     (async () => {
-      await refetch();
-      const { count } = await query<{ count: number }>(
-        "notifications:unreadCount",
-        { profile_id: currentProfileId },
-      );
-      if (cancelled || count === 0) return;
+      await reload();
+      const counts = await query<UnreadCounts>("notifications:unreadCount", {
+        profile_id: currentProfileId,
+      });
+      if (cancelled) return;
+      setArrived(counts);
+      if (counts.count === 0) return;
       await mutate("notifications:markAllRead", {
         profile_id: currentProfileId,
       });
@@ -191,15 +240,16 @@ export default function Notifications() {
   useEffect(() => {
     if (!isAuthenticated || !instanceSlug || !currentProfileId) return;
     let last: number | null = null;
-    return subscribe<{ count: number }>(
+    return subscribe<UnreadCounts>(
       "notifications:unreadCount",
       { profile_id: currentProfileId },
-      ({ count }) => {
-        if (last !== null && count !== last) {
-          refetch();
+      (counts) => {
+        setUnread(counts);
+        if (last !== null && counts.count !== last) {
+          reload();
           refreshUnreadCounts();
         }
-        last = count;
+        last = counts.count;
       },
     );
   }, [
@@ -207,7 +257,7 @@ export default function Notifications() {
     instanceSlug,
     currentProfileId,
     refreshUnreadCounts,
-    refetch,
+    reload,
   ]);
 
   const markAsRead = async (notificationId: string) => {
@@ -219,7 +269,7 @@ export default function Notifications() {
         profile_id: currentProfile.id,
       });
       // Refetch notifications to update read status
-      refetch();
+      reload();
       // Refresh unread counts immediately
       refreshUnreadCounts();
     } catch (err) {
@@ -236,7 +286,7 @@ export default function Notifications() {
         profile_id: currentProfile.id,
       });
       // Refetch notifications to update read status
-      refetch();
+      reload();
       // Refresh unread counts immediately
       refreshUnreadCounts();
     } catch (err) {
@@ -250,6 +300,8 @@ export default function Notifications() {
         return <MessageCircle className="h-5 w-5 text-primary" />;
       case "mention":
         return <AtSign className="h-5 w-5 text-mint-ink" />;
+      case "reaction":
+        return <Smile className="h-5 w-5 text-butter-ink" />;
       case "message":
         return <MessageCircle className="h-5 w-5 text-lilac-ink" />;
       default:
@@ -314,6 +366,38 @@ export default function Notifications() {
       {/* Main Content */}
       <main className="max-w-4xl mx-auto px-4 py-4">
         <div className="max-w-2xl mx-auto">
+          <div
+            role="tablist"
+            aria-label="알림 종류"
+            className="flex flex-wrap items-center gap-1.5 mb-4"
+          >
+            {FILTERS.map(({ value, label }) => {
+              const fresh =
+                value === "all" ? 0 : Math.max(arrived[value], unread[value]);
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={filter === value}
+                  onClick={() => setFilter(value)}
+                  className={`inline-flex items-center gap-1.5 h-8 px-3 text-sm rounded-full border transition-colors ${
+                    filter === value
+                      ? "border-primary bg-primary/10 text-primary font-semibold"
+                      : "border-border text-muted-foreground hover:text-foreground hover:bg-accent"
+                  }`}
+                >
+                  {label}
+                  {fresh > 0 && (
+                    <span className="inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-primary text-primary-foreground text-xs font-semibold">
+                      {fresh > 99 ? "99+" : fresh}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
           {isLoading && (
             <div className="flex items-center justify-center min-h-64">
               <div className="flex items-center gap-3">
@@ -325,7 +409,7 @@ export default function Notifications() {
             </div>
           )}
 
-          {isError && (
+          {isError && !isFetchNextPageError && (
             <div className="bg-destructive/15 border border-destructive/30 rounded-lg p-3 mb-4">
               <div className="flex items-center gap-2 text-destructive">
                 <Bell className="h-4 w-4" />
@@ -352,7 +436,7 @@ export default function Notifications() {
               </div>
             )}
 
-          {notifications.length === 0 ? (
+          {showEmpty ? (
             <Empty>
               <EmptyHeader>
                 <EmptyMedia variant="icon">
@@ -360,7 +444,7 @@ export default function Notifications() {
                 </EmptyMedia>
                 <EmptyTitle>새로운 알림이 없습니다</EmptyTitle>
                 <EmptyDescription>
-                  새로운 답글이나 멘션이 있으면 여기에 표시됩니다.
+                  {FILTERS.find((tab) => tab.value === filter)?.empty}
                 </EmptyDescription>
               </EmptyHeader>
             </Empty>
@@ -509,6 +593,10 @@ export default function Notifications() {
             <div className="mt-6">
               <LoadingState message="더 많은 알림을 불러오는 중..." />
             </div>
+          )}
+
+          {isFetchNextPageError && !isFetchingNextPage && (
+            <LoadMoreError what="알림" onRetry={() => fetchNextPage()} />
           )}
 
           {/* End of content indicator */}
